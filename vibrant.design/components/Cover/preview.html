@@ -1,0 +1,97 @@
+<!-- @dsCard height=288 -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+    html,
+    body {
+        margin: 0;
+        background: var(--page)
+    }
+
+    .cv {
+        position: relative;
+        width: 960px;
+        height: 288px;
+        overflow: hidden;
+        font-family: var(--font-sans)
+    }
+
+    .cv svg {
+        position: absolute;
+        inset: 0
+    }
+
+    .tray {
+        fill: var(--tray)
+    }
+
+    .panel {
+        fill: var(--panel)
+    }
+
+    .primary {
+        fill: var(--primary)
+    }
+
+    .solid {
+        fill: var(--solid)
+    }
+
+    .disc {
+        fill: var(--check-disc)
+    }
+
+    .ringed {
+        stroke: var(--ring);
+        stroke-width: 1
+    }
+
+    .name {
+        position: absolute;
+        left: 40px;
+        bottom: 64px;
+        margin: 0;
+        font-size: 96px;
+        line-height: .92;
+        font-weight: 600;
+        letter-spacing: -0.04em;
+        color: var(--ink-strong);
+        max-width: 440px
+    }
+
+    .tag {
+        position: absolute;
+        left: 42px;
+        bottom: 36px;
+        margin: 0;
+        font-size: 14px;
+        color: var(--subtle);
+        max-width: 440px
+    }
+</style>
+<div class="cv">
+    <svg width="960" height="288" viewBox="0 0 960 288" aria-hidden="true">
+        <!-- blocks: tray (440x248) · panel inset by frame-pad 4 · primary pill (radius-full) · solid pill · check discs (radius-full)
+     arrangement: one tall tray slab right of x=480 with a panel nested 4px inside, a second small tray bleeding off the right edge
+     pattern: literal motif "frame within frame" — concentric rounded rects built from radius-frame 14 / radius-panel 10, chosen because the README's first principle is the 4px inset
+     scales: frame-pad 4, space-3 12, space-4 16, space-6 24; radius-frame 14, radius-panel 10, radius-control 8, radius-full -->
+        <rect class="tray" x="500" y="20" width="300" height="248" rx="14" />
+        <rect class="panel ringed" x="504" y="64" width="292" height="200" rx="10" />
+        <rect class="tray" x="520" y="34" width="96" height="16" rx="8" />
+        <rect class="primary" x="520" y="216" width="260" height="32" rx="8" />
+        <circle class="disc" cx="528" cy="96" r="8" />
+        <rect class="tray" x="544" y="90" width="180" height="12" rx="6" />
+        <circle class="disc" cx="528" cy="124" r="8" />
+        <rect class="tray" x="544" y="118" width="140" height="12" rx="6" />
+        <circle class="disc" cx="528" cy="152" r="8" />
+        <rect class="tray" x="544" y="146" width="200" height="12" rx="6" />
+        <rect class="tray" x="816" y="20" width="200" height="120" rx="14" />
+        <rect class="panel ringed" x="820" y="56" width="192" height="80" rx="10" />
+        <rect class="solid" x="836" y="92" width="160" height="32" rx="16" />
+        <rect class="tray" x="816" y="156" width="200" height="112" rx="14" />
+        <rect class="panel ringed" x="820" y="160" width="192" height="104" rx="10" />
+        <rect class="primary" x="836" y="176" width="72" height="20" rx="10" />
+    </svg>
+    <h1 class="name">Inset<br>Frame</h1>
+    <p class="tag">A grey tray, a white panel, one blue action.</p>
+</div>

@@ -1,0 +1,40 @@
+<!-- @dsCard group="Cards" height=260 subtitle="profile + text + solid pill" -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+    body {
+        margin: 0;
+        background: var(--page);
+    }
+
+    .wrap {
+        padding: 20px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-start;
+    }
+</style>
+<div class="if-root wrap">
+    <section class="if-frame" style="width:100%;max-width:420px">
+        <header class="if-frame__head">
+            <h2 class="if-frame__title">Follow us on X</h2>
+        </header>
+        <div class="if-frame__panel">
+            <div style="display:flex;align-items:flex-start;gap:10px"><span aria-hidden="true"
+                    style="flex:0 0 36px;width:36px;height:36px;border-radius:9999px;background:var(--primary);box-shadow:var(--shadow-panel)"></span>
+                <div style="line-height:1.25">
+                    <div style="display:flex;align-items:center;gap:4px"><span
+                            style="font-weight:600">Repurai</span><svg viewBox="0 0 22 22" width="14" height="14"
+                            aria-label="Verified" style="color:var(--verified)">
+                            <circle cx="11" cy="11" r="9" fill="currentColor" />
+                            <path d="M7 11.2l2.6 2.6L15 8.4" fill="none" stroke="#fff" stroke-width="2" />
+                        </svg></div><span style="font-size:13px;color:var(--subtle)">@repurai</span>
+                </div>
+            </div>
+            <p style="margin:10px 0 0;line-height:1.375;text-wrap:balance">One post idea a day from what we read, plus
+                product updates.</p>
+            <a href="#" class="if-btn if-btn--solid if-btn--block" style="margin-top:12px">Follow on X</a>
+        </div>
+    </section>
+</div>

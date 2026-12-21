@@ -1,0 +1,19 @@
+node_modules/
+.next/
+out/
+.env*
+!.env.example
+*.tsbuildinfo
+.DS_Store
+.impeccable/review/
+
+.local-data/
+.vercel
+.neon
+seo-revamp/hero-cache/
+output/
+tmp/
+seo-revamp/SoraStitch-SEO-Revamp.html
+
+# Electron build output
+release/

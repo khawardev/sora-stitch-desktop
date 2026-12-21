@@ -1,0 +1,79 @@
+{
+  "manifestVersion": 3,
+  "name": "Inset Frame",
+  "namespace": "InsetFrame",
+  "files": [
+    "components/Badge/README.md",
+    "components/Button/README.md",
+    "components/CategoryChips/README.md",
+    "components/EmptyState/README.md",
+    "components/Frame/README.md",
+    "components/LinkList/README.md",
+    "components/PickerDialog/README.md",
+    "components/PlanCard/README.md",
+    "components/Segmented/README.md",
+    "components/SocialCard/README.md",
+    "components/TopNav/README.md",
+    "components/bundle.css",
+    "tokens.css"
+  ],
+  "libraries": [],
+  "components": [
+    {
+      "name": "Badge",
+      "group": "Data display",
+      "summary": "Small pills that label state."
+    },
+    {
+      "name": "Button",
+      "group": "Actions",
+      "summary": "One shape everywhere: 32px tall, 8px radius-control corners, 14/500 label, 6px icon gap (16px icons)."
+    },
+    {
+      "name": "CategoryChips",
+      "group": "Navigation",
+      "summary": "A single scrolling row of pill filters for switching what a page or grid shows."
+    },
+    {
+      "name": "EmptyState",
+      "group": "Data display",
+      "summary": "What a Frame shows before it has content: a dashed box inside the panel with a title, one line, and the one action that fills it."
+    },
+    {
+      "name": "Frame",
+      "group": "Layout",
+      "summary": "The core of the style: a grey tray (tray, radius-frame 14px, 4px frame-pad) holding a white panel (panel, radius-panel 10px, shadow-panel)."
+    },
+    {
+      "name": "LinkList",
+      "group": "Lists",
+      "summary": "Navigation rows inside a flush panel (.if-frame__panel--flush + .if-list): 12px × 16px padding, title 14/500, one truncated subtle sub-line, a 16px arrow right…"
+    },
+    {
+      "name": "PickerDialog",
+      "group": "Overlays",
+      "summary": "A floating Frame (.if-frame--float, max 384px) for \"put this somewhere\": the panel holds a 14/600 title, a faint context line naming the item, then a pick list…"
+    },
+    {
+      "name": "PlanCard",
+      "group": "Cards",
+      "summary": "A Frame used as a card in a grid: the tray header carries the name (18/500), an optional soft badge (.if-badge--soft, \"Popular\") and a two-line caption; the pa…"
+    },
+    {
+      "name": "Segmented",
+      "group": "Inputs",
+      "summary": "A mini frame: the tray track with 4px padding; the selected item becomes a small panel (panel, radius-panel, shadow-panel)."
+    },
+    {
+      "name": "SocialCard",
+      "group": "Cards",
+      "summary": "A Frame whose panel reads like a profile: 36px round avatar with the ring, name 14/600 + optional verified tick, handle 13px subtle, one balanced sentence, the…"
+    },
+    {
+      "name": "TopNav",
+      "group": "Navigation",
+      "summary": "The quiet right side of a page's top bar: plain text links and one sort control."
+    }
+  ],
+  "assetGroups": []
+}

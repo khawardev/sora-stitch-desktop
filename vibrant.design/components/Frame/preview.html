@@ -1,0 +1,65 @@
+<!-- @dsCard group="Layout" height=300 subtitle="Tray + inset panel" -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+    body {
+        margin: 0;
+        background: var(--page);
+    }
+
+    .wrap {
+        padding: 20px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-start;
+    }
+</style>
+<div class="if-root wrap">
+    <section class="if-frame" style="width:100%;max-width:520px">
+        <header class="if-frame__head">
+            <h2 class="if-frame__title">Email us</h2><button type="button" class="if-btn if-btn--chip"><svg
+                    aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="14" height="14" x="8" y="8" rx="2" />
+                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                </svg>Copy address</button>
+        </header>
+        <div class="if-frame__panel">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px">
+                <div style="min-width:0;flex:1 1 220px">
+                    <p style="margin:0;font-size:18px;line-height:28px;font-weight:500">hello@repurai.app</p>
+                    <p class="if-desc">Include a screenshot if something looks wrong. It helps us fix it faster.</p>
+                </div><a href="#" class="if-btn if-btn--primary"><svg aria-hidden="true" width="16" height="16"
+                        viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="m22 7-9 5.7a2 2 0 0 1-2 0L2 7" />
+                        <rect x="2" y="4" width="20" height="16" rx="2" />
+                    </svg>Send an email</a>
+            </div>
+        </div>
+    </section>
+    <section class="if-frame" style="width:100%;max-width:520px">
+        <header class="if-frame__head">
+            <h2 class="if-frame__title">Common questions</h2>
+        </header>
+        <div class="if-frame__panel if-frame__panel--flush">
+            <ul class="if-list">
+                <li><a href="#" class="if-row"><span style="min-width:0"><span class="if-row__title">Connect an AI
+                                agent</span><span class="if-row__sub">Set up the MCP server in your
+                                editor</span></span><svg class="if-row__arrow" aria-hidden="true" width="16" height="16"
+                            viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M5 12h14M12 5l7 7-7 7" />
+                        </svg></a></li>
+                <li><a href="#" class="if-row"><span style="min-width:0"><span class="if-row__title">Usage &amp;
+                                billing</span><span class="if-row__sub">Plan, credits and invoices</span></span><svg
+                            class="if-row__arrow" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"
+                            fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                            stroke-linejoin="round">
+                            <path d="M5 12h14M12 5l7 7-7 7" />
+                        </svg></a></li>
+            </ul>
+        </div>
+    </section>
+</div>

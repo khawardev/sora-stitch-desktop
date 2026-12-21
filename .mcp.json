@@ -1,0 +1,30 @@
+{
+  "mcpServers": {
+    "next-devtools": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "next-devtools-mcp@latest"
+      ]
+    },
+    "shadcn": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "shadcn@latest",
+        "mcp"
+      ]
+    },
+    "sorastitch-local": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "cd '/Volumes/Dev/PROJECTS/NEXT JS/sora-stitch' && exec node mcp/dev-proxy.mjs"
+      ],
+      "env": {
+        "STITCH_SHOP_NAME": "Fable and Row",
+        "STITCH_SHOP_URL": "fableandrow.etsy.com"
+      }
+    }
+  }
+}

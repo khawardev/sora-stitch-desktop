@@ -1,0 +1,9 @@
+{
+  "name": "sorastitch-desktop",
+  "productName": "SoraStitch",
+  "version": "0.1.0",
+  "description": "Cross-stitch pattern studio.",
+  "author": "SoraStitch",
+  "private": true,
+  "main": "main.js"
+}

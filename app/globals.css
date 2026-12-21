@@ -1,0 +1,354 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+/* shadcn custom variants (data-open, data-checked…), vendored from the shadcn package. */
+@import "./shadcn-tailwind.css";
+
+/* Manrope stays only for canvas-drawn output (chart labels, embroidery sheets); the UI uses Inter. */
+@font-face { font-family: "Manrope"; src: url("/fonts/Manrope-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Manrope"; src: url("/fonts/Manrope-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Manrope"; src: url("/fonts/Manrope-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Manrope"; src: url("/fonts/Manrope-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-hover: var(--secondary-hover);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-error: var(--error);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --color-info: var(--info);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  /* Inset Frame (vibrant.design): tray → 4px → panel. */
+  --color-app: var(--app);
+  --color-page: var(--page);
+  --color-tray: var(--tray);
+  --color-panel: var(--panel);
+  --color-panel-hover: var(--panel-hover);
+  --color-chip-hover: var(--chip-hover);
+  --color-press: var(--press);
+  --color-faint: var(--faint);
+  --shadow-panel: var(--shadow-panel);
+  --shadow-frame: var(--shadow-frame);
+  /* Selected or current item: sidebar row, section tab, segmented option, picked tile. */
+  --shadow-lift: var(--shadow-lift);
+  /* Chainly-style offset shadow: an ink slab under brand buttons and showcase cards. */
+  /* Fixed deep teal + chalk for the marketing bands: the same in both themes. */
+  --color-ink: var(--primary);
+  --color-ink-foreground: var(--primary-foreground);
+  --shadow-hard: var(--shadow-hard);
+  --shadow-hard-lg: var(--shadow-hard-lg);
+  --radius-frame: 16px;
+  --radius-panel: 12px;
+  --radius-control: 10px;
+  /* Loop's type scale: 14px for nearly everything, 16px titles, 12px captions. */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.125rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5rem;
+  --text-xl: 1.125rem;
+  --text-xl--line-height: 1.625rem;
+  --text-2xl: 1.25rem;
+  --text-2xl--line-height: 1.75rem;
+}
+
+:root {
+  /* Loop's Inset Frame "Graphite" theme: grey tray, white panel inset 4px, ring not border, ink primary. */
+  --app: #EBEBE8;
+  --page: #FFFFFF;
+  --background: #FFFFFF;
+  --foreground: #111111;
+  --card: #FFFFFF;
+  --card-foreground: #111111;
+  --popover: #FFFFFF;
+  --popover-foreground: #111111;
+  --primary: #111111;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F0F0EE;
+  --secondary-hover: #E8E8E5;
+  --secondary-foreground: #111111;
+  --muted: #F5F5F4;
+  --muted-foreground: #6F6F6B;
+  --accent: #F2F2F0;
+  --accent-foreground: #111111;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --border: #E7E7E3;
+  --input: #E2E2DE;
+  --ring: #A3A39E;
+  --radius: 0.625rem;
+  --brand: #111111;
+  --brand-foreground: #FFFFFF;
+  --error: #DC2626;
+  --warning: #B45309;
+  --success: #15803D;
+  --info: #2563EB;
+  --chart-1: #111111;
+  --chart-2: #15803D;
+  --chart-3: #7C3AED;
+  --chart-4: #DB2777;
+  --chart-5: #CA8A04;
+  --sidebar: var(--app);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--secondary);
+  --sidebar-accent-foreground: var(--secondary-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --tray: #EBEBE8;
+  --glass-fg: rgb(255 255 255 / .94);
+  --glass-a: #3A3A38; --glass-b: #161616; --glass-c: #262624;
+  --glass-top: rgb(255 255 255 / .18); --glass-floor: rgb(0 0 0 / .35); --glass-rim: rgb(0 0 0 / .7); --glass-drop: rgb(0 0 0 / .45);
+  --panel: #FFFFFF;
+  --panel-hover: #FAFAF9;
+  /* Loop's sidebar rows: hover and current share one wash; press is a shade darker; faint is the quietest text. */
+  --chip-hover: rgb(0 0 0 / .045);
+  --press: rgb(0 0 0 / .08);
+  --faint: #A3A39E;
+  --shadow-panel: 0 1px 2px 0 rgb(0 0 0 / .06), 0 0 0 1px rgb(0 0 0 / .09);
+  --shadow-frame: 0 0 0 1px rgb(0 0 0 / .06), 0 16px 48px rgb(0 0 0 / .14);
+  --shadow-lift: 0 1px 2px 0 rgb(0 0 0 / .06), 0 0 0 1px rgb(0 0 0 / .09);
+  --shadow-hard: 0 1px 2px 0 rgb(0 0 0 / .2);
+  --shadow-hard-lg: 0 16px 48px rgb(0 0 0 / .14);
+}
+
+/* Dark: Loop's graphite night. */
+.dark {
+  --app: #161616;
+  --page: #242424;
+  --background: #242424;
+  --foreground: #EDEDED;
+  --card: #242424;
+  --card-foreground: #EDEDED;
+  --popover: #2A2A2A;
+  --popover-foreground: #EDEDED;
+  --primary: #FAFAFA;
+  --primary-foreground: #111111;
+  --secondary: #2E2E2E;
+  --secondary-hover: #353535;
+  --secondary-foreground: #EDEDED;
+  --muted: #2A2A2A;
+  --muted-foreground: #8F8F8F;
+  --accent: #2A2A2A;
+  --accent-foreground: #EDEDED;
+  --destructive: #F05252;
+  --destructive-foreground: #FFFFFF;
+  --border: #2F2F2F;
+  --input: #383838;
+  --ring: #6B6B6B;
+  --brand: #FAFAFA;
+  --brand-foreground: #111111;
+  --error: #F05252;
+  --warning: #FBBF24;
+  --success: #4ADE80;
+  --info: #60A5FA;
+  --chart-1: #FAFAFA;
+  --chart-2: #4ADE80;
+  --chart-3: #A78BFA;
+  --chart-4: #F472B6;
+  --chart-5: #FBBF24;
+  --tray: #161616;
+  --glass-fg: rgb(17 17 17 / .9);
+  --glass-a: #FFFFFF; --glass-b: #E4E4E1; --glass-c: #F2F2F0;
+  --glass-top: rgb(255 255 255 / .9); --glass-floor: rgb(0 0 0 / .14); --glass-rim: rgb(255 255 255 / .3); --glass-drop: rgb(0 0 0 / .6);
+  --panel: #242424;
+  --panel-hover: #2A2A2A;
+  --chip-hover: rgb(255 255 255 / .05);
+  --press: rgb(255 255 255 / .09);
+  --faint: #6B6B6B;
+  --shadow-panel: 0 1px 2px 0 rgb(0 0 0 / .45), 0 0 0 1px rgb(255 255 255 / .09);
+  --shadow-frame: 0 0 0 1px rgb(255 255 255 / .07), 0 16px 48px rgb(0 0 0 / .5);
+  --shadow-lift: 0 1px 2px 0 rgb(0 0 0 / .45), 0 0 0 1px rgb(255 255 255 / .09);
+  --shadow-hard: 0 1px 2px 0 rgb(0 0 0 / .5);
+  --shadow-hard-lg: 0 16px 48px rgb(0 0 0 / .5);
+}
+
+/* Motion tokens (transitions.dev scale), shared with the portfolio. */
+:root {
+  --duration-micro: 80ms;
+  --duration-quick: 150ms;
+  --duration-fast: 250ms;
+  --duration-slow: 400ms;
+  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: ease-out;
+  --toast-morph-duration: 300ms;
+  --toast-morph-ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+
+/* Graph paper (cross-stitch grid) behind action cards and the landing hero. */
+/* Default button: the glass-lime recipe (gradient body, top light, inner floor shade, rim, drop) in the ink theme. */
+@utility glass-ink {
+  color: var(--glass-fg);
+  background: linear-gradient(160deg, var(--glass-a) 0%, var(--glass-b) 55%, var(--glass-c) 100%);
+  box-shadow: inset 0 1px 0 var(--glass-top), inset 0 -2px 6px var(--glass-floor), 0 0 0 1px var(--glass-rim), 0 2px 6px -2px var(--glass-drop);
+}
+
+@utility bg-grid {
+  background-image: linear-gradient(color-mix(in oklab, var(--foreground) 7%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in oklab, var(--foreground) 7%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+/* Transparency checkerboard behind generated PNGs. */
+@utility bg-checker {
+  background-color: var(--card);
+  background-image: linear-gradient(45deg, var(--muted) 25%, transparent 25%, transparent 75%, var(--muted) 75%), linear-gradient(45deg, var(--muted) 25%, transparent 25%, transparent 75%, var(--muted) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+/* Scalloped blobs (Chainly backdrop) in a tint of the current text colour. */
+@utility bg-blobs {
+  background-image: radial-gradient(circle at 12% 18%, color-mix(in oklab, currentColor 9%, transparent) 0 120px, transparent 121px), radial-gradient(circle at 88% 8%, color-mix(in oklab, currentColor 9%, transparent) 0 160px, transparent 161px), radial-gradient(circle at 80% 92%, color-mix(in oklab, currentColor 9%, transparent) 0 140px, transparent 141px), radial-gradient(circle at 6% 86%, color-mix(in oklab, currentColor 9%, transparent) 0 110px, transparent 111px), radial-gradient(circle at 50% 104%, color-mix(in oklab, currentColor 9%, transparent) 0 180px, transparent 181px);
+}
+
+/* Landing: slow bob for the hero's floating cards. */
+@keyframes float { 50% { transform: translateY(-8px); } }
+@utility animate-float {
+  animation: float 6s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) { animation: none; }
+}
+
+/* Landing: fade-up as a block scrolls in. Browsers without scroll timelines just show it. */
+@keyframes reveal { from { opacity: 0; transform: translateY(24px); } }
+@utility reveal {
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      animation: reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 40%;
+    }
+  }
+}
+
+/* prompt-kit animations (TextShimmer, Loader), copied from prompt-kit's globals.css: shadcn can't add them without a tailwind config file. */
+@keyframes shimmer { 0% { background-position: 200% 50%; } 100% { background-position: -200% 50%; } }
+@keyframes shimmer-text { 0% { background-position: 150% center; } 100% { background-position: -150% center; } }
+@keyframes typing { 0%, 100% { transform: translateY(0); opacity: 0.5; } 50% { transform: translateY(-2px); opacity: 1; } }
+@keyframes loading-dots { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes wave { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.6); } }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes text-blink { 0%, 100% { color: var(--primary); } 50% { color: var(--muted-foreground); } }
+@keyframes bounce-dots { 0%, 100% { transform: scale(0.8); opacity: 0.5; } 50% { transform: scale(1.2); opacity: 1; } }
+@keyframes thin-pulse { 0%, 100% { transform: scale(0.95); opacity: 0.8; } 50% { transform: scale(1.05); opacity: 0.4; } }
+@keyframes pulse-dot { 0%, 100% { transform: scale(1); opacity: 0.8; } 50% { transform: scale(1.5); opacity: 1; } }
+@keyframes wave-bars { 0%, 100% { transform: scaleY(1); opacity: 0.5; } 50% { transform: scaleY(0.6); opacity: 1; } }
+@keyframes spinner-fade { 0% { opacity: 0; } 100% { opacity: 1; } }
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  /* Loop's scrollbars: thin rounded thumbs on a clear track. */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+  /* Sidebar list: thumb only while hovered, like Loop. */
+  .scroll-hover::-webkit-scrollbar-thumb { background: transparent; }
+  .scroll-hover:hover::-webkit-scrollbar-thumb { background: var(--border); background-clip: content-box; }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-size: 14px;
+    line-height: 20px;
+    letter-spacing: -0.006em;
+    -webkit-font-smoothing: antialiased;
+    font-kerning: normal;
+  }
+  ::selection { background: color-mix(in oklab, var(--foreground) 13%, transparent); }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+  /* Native checkboxes and range inputs pick up the brand colour. */
+  input[type="checkbox"]:not([role]), input[type="range"] { accent-color: var(--primary); }
+  h1, h2, h3, h4 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  time, table { font-variant-numeric: tabular-nums; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* Sound toggle icon motion (components/ui/sound.tsx). */
+.sound-slash { stroke-dasharray: 1 2; stroke-dashoffset: 1.02; transition: stroke-dashoffset 200ms var(--ease-out); }
+[data-muted='true'] .sound-slash { stroke-dashoffset: 0; }
+.sound-wave { transform-box: view-box; transform-origin: 11px 12px; transition: opacity 130ms var(--ease-out), transform 130ms var(--ease-out); }
+[data-muted='true'] .sound-wave { opacity: 0; transform: scale(0.25); }
+.sound-speaker { transition: transform 220ms var(--ease-out); }
+[data-muted='true'] .sound-speaker { transform: translateX(5.5px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .sound-slash, .sound-wave, .sound-speaker { transition: none; }
+}
+
+/* Toast pill (components/ui/toast.tsx): unlayered so it outranks utilities. */
+.toast-pill {
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 18%),
+    0 8px 24px rgb(0 0 0 / 20%),
+    0 0 0 1px rgb(255 255 255 / 10%);
+  transition: padding var(--toast-morph-duration) var(--toast-morph-ease);
+}
+.toast-detail {
+  transition: padding var(--toast-morph-duration) var(--toast-morph-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-pill,
+  .toast-detail {
+    transition: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .toast-pill {
+    background: var(--popover);
+    backdrop-filter: none;
+  }
+}
+
+/* Desktop app (electron/preload.js sets data-desktop): like Loop, the window drags by the sidebar and the strip
+   shown when it's hidden; their controls stay clickable. On the Mac the top row leaves room for the traffic lights. */
+[data-desktop] [data-drag] { -webkit-app-region: drag; }
+[data-desktop] [data-drag] :is(a, button, input, select, label, [role="button"]) { -webkit-app-region: no-drag; }
+[data-desktop="darwin"] [data-traffic] { padding-left: 72px; }

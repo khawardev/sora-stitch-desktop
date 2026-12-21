@@ -1,0 +1,45 @@
+<!-- @dsCard group="Data display" height=300 subtitle="status pills · count badge · soft badge" -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+    body {
+        margin: 0;
+        background: var(--page);
+    }
+
+    .wrap {
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        max-width: 520px
+    }
+
+    .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px
+    }
+</style>
+<div class="if-root wrap">
+    <div class="row"><span class="if-status if-status--success">Paid</span><span class="if-status">Refunded</span><span
+            class="if-status if-status--danger">Failed</span><span class="if-status if-status--info">Scheduled</span>
+    </div>
+    <div class="row"><span class="if-badge">3</span><span class="if-badge if-badge--soft">Popular</span></div>
+    <section class="if-frame">
+        <div class="if-frame__head">
+            <h2 class="if-frame__title">Invoices</h2><span class="if-caption">6 in 2026</span>
+        </div>
+        <div class="if-frame__panel if-frame__panel--flush">
+            <ul class="if-list">
+                <li class="if-row"><span><span class="if-row__title">Oct 1, 2026 · Business</span><span
+                            class="if-caption">RP-2026-0010 · $49.00</span></span><span
+                        class="if-status if-status--success">Paid</span></li>
+                <li class="if-row"><span><span class="if-row__title">Jul 1, 2026 · Pro</span><span
+                            class="if-caption">RP-2026-0006 · $19.00</span></span><span
+                        class="if-status">Refunded</span></li>
+            </ul>
+        </div>
+    </section>
+</div>

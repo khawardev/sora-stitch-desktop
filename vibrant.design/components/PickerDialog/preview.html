@@ -1,0 +1,40 @@
+<!-- @dsCard group="Overlays" height=260 subtitle="small floating dialog with a pick list" -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+    body {
+        margin: 0;
+        background: var(--page);
+    }
+
+    .wrap {
+        padding: 20px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        align-items: flex-start;
+    }
+</style>
+<div class="if-root wrap">
+    <div role="dialog" aria-labelledby="pk" class="if-frame if-frame--float" style="width:100%;max-width:384px">
+        <div class="if-frame__panel if-frame__panel--flush" style="overflow:hidden">
+            <div style="padding:12px">
+                <h2 id="pk" style="margin:0;font-size:14px;font-weight:600;color:var(--ink-strong)">Add to space</h2>
+                <p class="if-context">How we solve 22,000 support tickets a month</p>
+            </div>
+            <ul class="if-pick">
+                <li><button type="button" class="if-pick__item" aria-current="true"><span class="if-pick__name">AI
+                            research</span><span class="if-thumbs"><span style="background:#6366f1"></span><span
+                                style="background:#f97316"></span><span style="background:#0f766e"></span></span><span
+                            class="if-caption" style="color:var(--ink)">83</span></button></li>
+                <li><button type="button" class="if-pick__item"><span class="if-pick__name">News</span><span
+                            class="if-caption" style="color:var(--ink)">79</span></button></li>
+            </ul>
+        </div>
+        <div class="if-frame__foot"><button type="button" class="if-btn if-btn--ghost"
+                style="background:var(--panel)"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24"
+                    fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M5 12h14M12 5v14" />
+                </svg>New space</button></div>
+    </div>
+</div>

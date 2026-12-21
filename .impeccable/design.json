@@ -1,0 +1,379 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-10-05T00:00:00Z",
+  "title": "Design System: Stitch Studio",
+  "extensions": {
+    "colorMeta": {
+      "background": {
+        "displayName": "Background",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.00000 0.00)",
+          "oklch(26% 0.00000 0.00)",
+          "oklch(37% 0.00000 0.00)",
+          "oklch(49% 0.00000 0.00)",
+          "oklch(60% 0.00000 0.00)",
+          "oklch(72% 0.00000 0.00)",
+          "oklch(84% 0.00000 0.00)",
+          "oklch(95% 0.00000 0.00)"
+        ]
+      },
+      "foreground": {
+        "displayName": "Foreground",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.02944 159.85)",
+          "oklch(26% 0.02944 159.85)",
+          "oklch(37% 0.02944 159.85)",
+          "oklch(49% 0.02944 159.85)",
+          "oklch(60% 0.02944 159.85)",
+          "oklch(72% 0.02944 159.85)",
+          "oklch(84% 0.02944 159.85)",
+          "oklch(95% 0.02944 159.85)"
+        ]
+      },
+      "primary": {
+        "displayName": "Primary",
+        "role": "primary",
+        "tonalRamp": [
+          "oklch(15% 0.05294 168.42)",
+          "oklch(26% 0.05294 168.42)",
+          "oklch(37% 0.05294 168.42)",
+          "oklch(49% 0.05294 168.42)",
+          "oklch(60% 0.05294 168.42)",
+          "oklch(72% 0.05294 168.42)",
+          "oklch(84% 0.05294 168.42)",
+          "oklch(95% 0.05294 168.42)"
+        ]
+      },
+      "primary-foreground": {
+        "displayName": "Primary Foreground",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.00000 0.00)",
+          "oklch(26% 0.00000 0.00)",
+          "oklch(37% 0.00000 0.00)",
+          "oklch(49% 0.00000 0.00)",
+          "oklch(60% 0.00000 0.00)",
+          "oklch(72% 0.00000 0.00)",
+          "oklch(84% 0.00000 0.00)",
+          "oklch(95% 0.00000 0.00)"
+        ]
+      },
+      "secondary": {
+        "displayName": "Secondary",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.00848 145.51)",
+          "oklch(26% 0.00848 145.51)",
+          "oklch(37% 0.00848 145.51)",
+          "oklch(49% 0.00848 145.51)",
+          "oklch(60% 0.00848 145.51)",
+          "oklch(72% 0.00848 145.51)",
+          "oklch(84% 0.00848 145.51)",
+          "oklch(95% 0.00848 145.51)"
+        ]
+      },
+      "secondary-foreground": {
+        "displayName": "Secondary Foreground",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.05294 168.42)",
+          "oklch(26% 0.05294 168.42)",
+          "oklch(37% 0.05294 168.42)",
+          "oklch(49% 0.05294 168.42)",
+          "oklch(60% 0.05294 168.42)",
+          "oklch(72% 0.05294 168.42)",
+          "oklch(84% 0.05294 168.42)",
+          "oklch(95% 0.05294 168.42)"
+        ]
+      },
+      "accent": {
+        "displayName": "Accent",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.00848 145.51)",
+          "oklch(26% 0.00848 145.51)",
+          "oklch(37% 0.00848 145.51)",
+          "oklch(49% 0.00848 145.51)",
+          "oklch(60% 0.00848 145.51)",
+          "oklch(72% 0.00848 145.51)",
+          "oklch(84% 0.00848 145.51)",
+          "oklch(95% 0.00848 145.51)"
+        ]
+      },
+      "accent-foreground": {
+        "displayName": "Accent Foreground",
+        "role": "primary",
+        "tonalRamp": [
+          "oklch(15% 0.04933 167.40)",
+          "oklch(26% 0.04933 167.40)",
+          "oklch(37% 0.04933 167.40)",
+          "oklch(49% 0.04933 167.40)",
+          "oklch(60% 0.04933 167.40)",
+          "oklch(72% 0.04933 167.40)",
+          "oklch(84% 0.04933 167.40)",
+          "oklch(95% 0.04933 167.40)"
+        ]
+      },
+      "muted-foreground": {
+        "displayName": "Muted Foreground",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.02303 149.80)",
+          "oklch(26% 0.02303 149.80)",
+          "oklch(37% 0.02303 149.80)",
+          "oklch(49% 0.02303 149.80)",
+          "oklch(60% 0.02303 149.80)",
+          "oklch(72% 0.02303 149.80)",
+          "oklch(84% 0.02303 149.80)",
+          "oklch(95% 0.02303 149.80)"
+        ]
+      },
+      "input": {
+        "displayName": "Input",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.01601 139.44)",
+          "oklch(26% 0.01601 139.44)",
+          "oklch(37% 0.01601 139.44)",
+          "oklch(49% 0.01601 139.44)",
+          "oklch(60% 0.01601 139.44)",
+          "oklch(72% 0.01601 139.44)",
+          "oklch(84% 0.01601 139.44)",
+          "oklch(95% 0.01601 139.44)"
+        ]
+      },
+      "ring": {
+        "displayName": "Ring",
+        "role": "primary",
+        "tonalRamp": [
+          "oklch(15% 0.05646 163.22)",
+          "oklch(26% 0.05646 163.22)",
+          "oklch(37% 0.05646 163.22)",
+          "oklch(49% 0.05646 163.22)",
+          "oklch(60% 0.05646 163.22)",
+          "oklch(72% 0.05646 163.22)",
+          "oklch(84% 0.05646 163.22)",
+          "oklch(95% 0.05646 163.22)"
+        ]
+      },
+      "border": {
+        "displayName": "Border",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.01365 134.90)",
+          "oklch(26% 0.01365 134.90)",
+          "oklch(37% 0.01365 134.90)",
+          "oklch(49% 0.01365 134.90)",
+          "oklch(60% 0.01365 134.90)",
+          "oklch(72% 0.01365 134.90)",
+          "oklch(84% 0.01365 134.90)",
+          "oklch(95% 0.01365 134.90)"
+        ]
+      },
+      "studio-ground": {
+        "displayName": "Studio Ground",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.00538 117.92)",
+          "oklch(26% 0.00538 117.92)",
+          "oklch(37% 0.00538 117.92)",
+          "oklch(49% 0.00538 117.92)",
+          "oklch(60% 0.00538 117.92)",
+          "oklch(72% 0.00538 117.92)",
+          "oklch(84% 0.00538 117.92)",
+          "oklch(95% 0.00538 117.92)"
+        ]
+      },
+      "canvas-ground": {
+        "displayName": "Canvas Ground",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.00952 119.58)",
+          "oklch(26% 0.00952 119.58)",
+          "oklch(37% 0.00952 119.58)",
+          "oklch(49% 0.00952 119.58)",
+          "oklch(60% 0.00952 119.58)",
+          "oklch(72% 0.00952 119.58)",
+          "oklch(84% 0.00952 119.58)",
+          "oklch(95% 0.00952 119.58)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Main workspace heading."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Baseline interface text."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Control names."
+      }
+    },
+    "shadows": [
+      {
+        "name": "selected-view",
+        "value": "0 1px 3px #22332413",
+        "purpose": "Active chart-view button."
+      },
+      {
+        "name": "thread-swatch-edge",
+        "value": "inset 0 0 0 1px #00000012",
+        "purpose": "Edge around light thread colors."
+      }
+    ],
+    "motion": [
+      {
+        "name": "upload-state",
+        "value": "background .15s, border-color .15s",
+        "purpose": "Upload hover and drag feedback."
+      },
+      {
+        "name": "loading-spin",
+        "value": "spin 1s linear infinite",
+        "purpose": "Busy spinner; disabled under reduced motion."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile",
+        "value": "650px"
+      },
+      {
+        "name": "compact",
+        "value": "900px"
+      },
+      {
+        "name": "medium",
+        "value": "1100px"
+      },
+      {
+        "name": "wide",
+        "value": "1500px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Implemented shadcn-style primary action.",
+      "html": "<button class=\"ds-button-primary\">Create pattern</button>",
+      "css": ".ds-button-primary{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;font-size:14px;font-weight:500;height:40px;padding:8px 16px;border-radius:8px;border:none;background:var(--primary);color:var(--primary-foreground);cursor:pointer;transition:color 150ms,background-color 150ms;}.ds-button-primary:hover{background:color-mix(in srgb,var(--primary) 90%,transparent);}.ds-button-primary:focus-visible{outline:2px solid var(--ring);outline-offset:3px;}.ds-button-primary:disabled{opacity:.45;pointer-events:none;}@media(prefers-reduced-motion:reduce){.ds-button-primary{transition:none;}}"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Implemented shadcn-style outline action.",
+      "html": "<button class=\"ds-button-outline\">Create pattern</button>",
+      "css": ".ds-button-outline{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;font-size:14px;font-weight:500;height:40px;padding:8px 16px;border-radius:8px;border:1px solid var(--input);background:var(--background);color:var(--foreground);cursor:pointer;transition:color 150ms,background-color 150ms;}.ds-button-outline:hover{background:var(--accent);}.ds-button-outline:focus-visible{outline:2px solid var(--ring);outline-offset:3px;}.ds-button-outline:disabled{opacity:.45;pointer-events:none;}@media(prefers-reduced-motion:reduce){.ds-button-outline{transition:none;}}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Implemented shadcn-style secondary action.",
+      "html": "<button class=\"ds-button-secondary\">Create pattern</button>",
+      "css": ".ds-button-secondary{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;font-size:14px;font-weight:500;height:40px;padding:8px 16px;border-radius:8px;border:none;background:var(--secondary);color:var(--secondary-foreground);cursor:pointer;transition:color 150ms,background-color 150ms;}.ds-button-secondary:hover{background:color-mix(in srgb,var(--secondary) 80%,transparent);}.ds-button-secondary:focus-visible{outline:2px solid var(--ring);outline-offset:3px;}.ds-button-secondary:disabled{opacity:.45;pointer-events:none;}@media(prefers-reduced-motion:reduce){.ds-button-secondary{transition:none;}}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Implemented shadcn-style ghost action.",
+      "html": "<button class=\"ds-button-ghost\">Create pattern</button>",
+      "css": ".ds-button-ghost{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;font-size:14px;font-weight:500;height:40px;padding:8px 16px;border-radius:8px;border:none;background:transparent;color:var(--foreground);cursor:pointer;transition:color 150ms,background-color 150ms;}.ds-button-ghost:hover{background:var(--accent);}.ds-button-ghost:focus-visible{outline:2px solid var(--ring);outline-offset:3px;}.ds-button-ghost:disabled{opacity:.45;pointer-events:none;}@media(prefers-reduced-motion:reduce){.ds-button-ghost{transition:none;}}"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Labeled finishing input.",
+      "html": "<label class=\"ds-label\" for=\"ds-name\">Pattern name</label><input id=\"ds-name\" class=\"ds-input\" placeholder=\"My small pattern\"/>",
+      "css": ".ds-label{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;font-size:14px;font-weight:500;display:block;font-size:11px;margin-bottom:6px;}.ds-input{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;font-size:14px;font-weight:500;font-weight:400;height:40px;width:100%;padding:8px 12px;border:1px solid var(--input);border-radius:8px;background:var(--background);color:var(--foreground);}.ds-input::placeholder{color:var(--muted-foreground);}.ds-input:focus-visible{outline:2px solid var(--ring);outline-offset:3px;}.ds-input:disabled{opacity:.5;}"
+    },
+    {
+      "name": "Value Chip",
+      "kind": "chip",
+      "refersTo": "value-chip",
+      "description": "Compact numeric readout.",
+      "html": "<span class=\"ds-chip\">40</span>",
+      "css": ".ds-chip{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;font-size:14px;font-weight:500;display:inline-grid;place-items:center;min-width:30px;height:26px;border-radius:5px;background:var(--secondary);color:var(--primary);font-size:12px;font-variant-numeric:tabular-nums;}"
+    },
+    {
+      "name": "Editor Surface",
+      "kind": "card",
+      "refersTo": "editor-surface",
+      "description": "Flat framed chart region.",
+      "html": "<section class=\"ds-editor\"><div class=\"ds-toolbar\">Your pattern</div><div class=\"ds-stage\">Stitch chart</div></section>",
+      "css": ".ds-editor{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;font-size:14px;font-weight:500;border:1px solid #d5ded2;border-radius:12px;overflow:hidden;background:var(--background);color:var(--foreground);}.ds-toolbar{padding:16px 12px;border-bottom:1px solid var(--border);}.ds-stage{display:grid;place-items:center;min-height:140px;background:#eef0e9;color:var(--muted-foreground);font-size:12px;}"
+    },
+    {
+      "name": "Artwork Upload",
+      "kind": "custom",
+      "refersTo": "editor-surface",
+      "description": "Dashed source artwork target.",
+      "html": "<label class=\"ds-upload\" for=\"ds-art\">Upload artwork<span>PNG, JPG or WebP</span><input id=\"ds-art\" type=\"file\" accept=\"image/*\"/></label>",
+      "css": ".ds-upload{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;font-size:14px;font-weight:500;display:flex;flex-direction:column;align-items:center;gap:7px;padding:17px 10px 13px;border:1px dashed #b9c9bc;border-radius:12px;background:#fafbf8;color:var(--foreground);font-size:12px;cursor:pointer;transition:background 150ms,border-color 150ms;}.ds-upload span{font-size:10px;color:var(--muted-foreground);}.ds-upload input{max-width:100%;font-size:11px;}.ds-upload:hover{background:#eef3ed;border-color:var(--primary);}.ds-upload:focus-within{outline:2px solid var(--ring);outline-offset:3px;}@media(prefers-reduced-motion:reduce){.ds-upload{transition:none;}}"
+    },
+    {
+      "name": "Thread Row",
+      "kind": "custom",
+      "refersTo": "button-ghost",
+      "description": "Selected thread carries color, symbol and check.",
+      "html": "<button class=\"ds-thread\" aria-pressed=\"true\"><span class=\"ds-swatch\"></span><span>\u25cf</span><span>DMC 310<br/><small>Black</small></span><span class=\"ds-count\">120 crosses</span><span aria-hidden=\"true\">\u2713</span></button>",
+      "css": ".ds-thread{font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;font-size:14px;font-weight:500;display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 12px;border:1px solid #acc0ad;border-radius:8px;background:#f0f5ec;color:var(--foreground);font-size:12px;cursor:pointer;}.ds-thread:hover{background:#eaf0e7;}.ds-thread:focus-visible{outline:2px solid var(--ring);outline-offset:3px;}.ds-swatch{width:31px;height:31px;border-radius:5px;background:#000;box-shadow:inset 0 0 0 1px #00000012;}.ds-thread small{color:var(--muted-foreground);font-size:10px;font-weight:400;}.ds-count{margin-left:auto;font-variant-numeric:tabular-nums;}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Small Stitch Workbench",
+    "overview": "A quiet, practical workspace gives uploaded artwork and its stitch chart the most visual attention. White controls sit beside a pale green-grey work surface, with a restrained forest-green accent identifying actions and selection. Familiar system typography and compact controls support repeated editing.\n\nThe implemented direction is a personal operation tool with shadcn-style controls. Imagery is the user's artwork, including the supplied goose example; it is working material rather than decorative brand art. The North Star is descriptive language for the implemented direction, not a separately approved visual composition.",
+    "keyCharacteristics": [
+      "Compact, familiar controls with visible labels.",
+      "White surfaces and muted green tonal separation.",
+      "Artwork and chart as the main visual subject.",
+      "Clear selection, focus, and local-save feedback."
+    ],
+    "rules": [
+      {
+        "name": "The Artwork Color Rule",
+        "body": "Thread colors belong to the pattern data. Keep them distinct from the interface palette so arbitrary uploaded artwork remains readable.",
+        "section": "colors"
+      },
+      {
+        "name": "The Plain Label Rule",
+        "body": "Use short, sentence-case labels that explain the action or setting to a beginner.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Workbench Rule",
+        "body": "Separate working regions with tone and a thin border before adding elevation.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep artwork and the square stitch grid visually dominant.",
+      "Do use semantic green/white tokens and existing shadcn-style control variants.",
+      "Do show focus and selected states with more than color alone.",
+      "Do keep field labels short and numerical readouts tabular.",
+      "Do preserve the stacked mobile workflow and scrollable chart."
+    ],
+    "donts": [
+      "Don't turn this personal tool into a marketing landing page or promotional dashboard.",
+      "Don't replace user artwork with unrelated decorative imagery.",
+      "Don't use pattern thread colors as interface brand colors.",
+      "Don't introduce decorative shadows or ornamental type into the working surfaces."
+    ]
+  }
+}

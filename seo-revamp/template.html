@@ -1,0 +1,975 @@
+<title>SoraStitch SEO Revamp</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: sticky tab bar over one working column; listings as cards with copy rows, grid-paper ground like Aida. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --ink: #15181e; --muted: #5d6573; --line: #dfe3ea;
+  --accent: #1f4fa8; --accent-soft: #e6edfa; --red: #b8282f; --red-soft: #fbe9ea; --green: #1d7a4c; --green-soft: #e3f3ea; --amber: #94610a; --amber-soft: #fbf1dc;
+  --grid: rgba(31,79,168,.05); color-scheme: light;
+  --display: "Inter", system-ui, -apple-system, sans-serif; --body: "Inter", system-ui, -apple-system, sans-serif; --mono: "Inter", system-ui, sans-serif;
+}
+* { box-sizing: border-box }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body);
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 12px 12px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface) }
+.wrap { max-width: 1200px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.top { padding-block: 28px 18px; display: flex; flex-direction: column; gap: 14px }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.15; margin: 0 }
+h1 { font-size: clamp(26px, 4vw, 36px) }
+h2 { font-size: 22px } h3 { font-size: 17px }
+.sub { color: var(--muted); max-width: 70ch; margin: 0 }
+.stats { display: flex; flex-wrap: wrap; gap: 8px }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; display: flex; flex-direction: column; min-width: 120px }
+.stat b { font: 600 20px var(--mono); font-variant-numeric: tabular-nums }
+.stat span { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em }
+nav.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--surface); border-block: 1px solid var(--line) }
+nav.tabs .wrap { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-block: 0 }
+nav.tabs a { padding: 13px 14px; color: var(--muted); text-decoration: none; font-weight: 600; white-space: nowrap; border-bottom: 3px solid transparent }
+nav.tabs a[aria-current="page"] { color: var(--ink); border-color: var(--accent) }
+nav.tabs a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+nav.tabs .count { font: 500 12px var(--mono); color: var(--muted); margin-left: 4px }
+main { padding-block: 20px 60px }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px }
+.toolbar input[type=search] { flex: 1 1 240px; min-width: 0 }
+input[type=search], select { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink) }
+label.check { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 14px; cursor: pointer }
+.list { display: flex; flex-direction: column; gap: 12px }
+/* Improved + Pasted: one listing per row; inside each, title | description | tags side by side. */
+.list.grid2 { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start }
+.list.grid2 .card { grid-template-columns: 64px minmax(0, 1fr) }
+.list.grid2 .thumb, .list.grid2 .thumb-fallback { width: 64px; height: 64px }
+.cols { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.5fr) minmax(0, 1.25fr); gap: 8px; align-items: stretch }
+.cols .field-head { flex-wrap: wrap }
+.cols .desc { max-height: 320px }
+.cols .field-body.title { font-size: 15px }
+
+@media (max-width: 760px) { .cols { grid-template-columns: minmax(0, 1fr) } }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 14px }
+
+.thumb { width: 96px; height: 96px; border-radius: 6px; background: var(--accent-soft); object-fit: cover; display: block }
+.thumb-fallback { width: 96px; height: 96px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font: 600 13px var(--mono) }
+.body { min-width: 0; display: flex; flex-direction: column; gap: 10px }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; color: var(--muted) }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent) }
+.chip.red { background: var(--red-soft); color: var(--red) } .chip.green { background: var(--green-soft); color: var(--green) } .chip.amber { background: var(--amber-soft); color: var(--amber) }
+.title-cur { font-weight: 600; font-size: 16px; overflow-wrap: anywhere }
+mark.junk { background: var(--red-soft); color: var(--red); border-radius: 3px; padding: 0 2px }
+.old { color: var(--muted); font-size: 13px; text-decoration: line-through; overflow-wrap: anywhere }
+.field { border: 1px solid var(--line); border-radius: 8px; overflow: hidden }
+.field-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600 }
+.field-head .n { font: 500 12px var(--mono); letter-spacing: 0; text-transform: none }
+.field-body { padding: 10px; overflow-wrap: anywhere }
+.field-body.title { font-weight: 600; font-size: 16px }
+.desc { white-space: pre-wrap; max-height: 180px; overflow: auto; font-size: 14px }
+.desc.open { max-height: none }
+.tags { display: flex; flex-wrap: wrap; gap: 6px }
+.tag { font: 500 13px var(--mono); padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface) }
+.tag i { font-style: normal; color: var(--muted); margin-left: 6px; font-size: 11px }
+button { font: 600 13px var(--body); border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 7px; padding: 6px 10px; cursor: pointer; min-height: 32px }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--surface) }
+button.copied { background: var(--green-soft); color: var(--green); border-color: var(--green) }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+a.link { color: var(--accent); font-weight: 600; text-decoration: none } a.link:hover { text-decoration: underline }
+.empty { padding: 30px; text-align: center; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); border-radius: 10px }
+details summary { cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14px }
+/* Analysis + plan prose */
+.prose { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: clamp(16px, 3vw, 32px) }
+.prose > * + * { margin-top: 14px }
+.prose h1 { font-size: 28px } .prose h2 { font-size: 22px; margin-top: 34px; padding-top: 16px; border-top: 1px solid var(--line) } .prose h3 { font-size: 17px; margin-top: 24px }
+.prose p, .prose li { max-width: 75ch }
+.prose ul, .prose ol { padding-left: 22px } .prose li + li { margin-top: 4px }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px }
+.prose table, .tbl table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums }
+.prose th, .prose td, .tbl th, .tbl td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top }
+.prose th, .tbl th { background: var(--bg); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted) }
+.prose code, .plan code { font: 13px var(--mono); background: var(--bg); padding: 1px 5px; border-radius: 4px }
+.plan { display: flex; flex-direction: column; gap: 18px }
+.plan section { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: clamp(16px, 3vw, 28px); display: flex; flex-direction: column; gap: 12px }
+.plan p, .plan li { max-width: 78ch } .plan ul, .plan ol { margin: 0; padding-left: 22px } .plan li + li { margin-top: 5px }
+.eyebrow { font: 600 12px var(--body); text-transform: uppercase; letter-spacing: .08em; color: var(--accent) }
+.phases { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px }
+.phase { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0 }
+.phase .when { font: 600 12px var(--mono); color: var(--accent) }
+.phase.now { border-color: var(--accent); background: var(--accent-soft) }
+.types { display: flex; flex-wrap: wrap; gap: 6px }
+.types button[aria-pressed="true"] { background: var(--accent); color: var(--surface); border-color: var(--accent) }
+.formula { font: 14px/1.6 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-wrap: anywhere }
+.src { font: 600 11px var(--body); text-transform: uppercase; letter-spacing: .05em; padding: 2px 7px; border-radius: 999px; white-space: nowrap }
+.src.ai { background: var(--amber-soft); color: var(--amber) } .src.app { background: var(--accent-soft); color: var(--accent) } .src.vid { background: var(--green-soft); color: var(--green) } .src.you { background: var(--red-soft); color: var(--red) }
+.todo { list-style: none; padding: 0 !important; display: flex; flex-direction: column; gap: 6px }
+.todo li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; margin: 0 !important; max-width: none !important }
+.todo li.checked span.t { text-decoration: line-through; color: var(--muted) }
+.todo input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--accent) }
+.prio { font: 600 11px var(--body); padding: 2px 7px; border-radius: 999px; text-transform: uppercase; letter-spacing: .05em }
+.prio.high { background: var(--red-soft); color: var(--red) } .prio.med { background: var(--amber-soft); color: var(--amber) } .prio.low { background: var(--accent-soft); color: var(--accent) }
+
+/* New system tab */
+.score { display: inline-flex; align-items: baseline; gap: 1px; font: 600 15px var(--mono); padding: 2px 8px; border-radius: 6px; vertical-align: middle; font-variant-numeric: tabular-nums }
+.score small { font-size: 11px; opacity: .7 }
+.score.good { background: var(--green-soft); color: var(--green) } .score.mid { background: var(--amber-soft); color: var(--amber) } .score.bad { background: var(--red-soft); color: var(--red) }
+.bar { height: 6px; background: var(--bg); border-radius: 3px; margin-top: 6px; overflow: hidden; min-width: 80px }
+.bar i { display: block; height: 100% } .bar i.good { background: var(--green) } .bar i.mid { background: var(--amber) } .bar i.bad { background: var(--red) }
+.scorecard td:nth-child(2), .scorecard td:nth-child(3) { width: 110px }
+.compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
+@media (max-width: 760px) { .compare { grid-template-columns: 1fr } }
+.side { border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0 }
+.side.before { border-top: 3px solid var(--red) } .side.after { border-top: 3px solid var(--green) }
+.side-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600 }
+.side-h.plain { margin-top: 6px }
+.big { font-weight: 600; font-size: 16px; overflow-wrap: anywhere }
+.phrase { background: var(--green-soft); border-radius: 3px; padding: 0 3px }
+mark.new { background: var(--green-soft); color: inherit; border-radius: 3px }
+.note { margin: 0; font-size: 13px; color: var(--muted) }
+.checks { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px }
+.checks li { display: grid; grid-template-columns: 18px 1fr; gap: 6px } .checks b { font-family: var(--mono) }
+.checks .ok b { color: var(--green) } .checks .no b { color: var(--red) } .checks .part b { color: var(--amber) } .checks .no { color: var(--muted) }
+.tagrows { display: flex; flex-direction: column; gap: 4px }
+.tagrows div { display: flex; gap: 8px; align-items: center; flex-wrap: wrap } .tagrows small { color: var(--muted); font-size: 12px }
+.tagrows .bad .tag, .tag.bad { border-color: var(--red); color: var(--red); background: var(--red-soft) }
+.tagrows .slot { font: 600 11px var(--body); text-transform: uppercase; letter-spacing: .05em; color: var(--accent) }
+.serp { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; align-items: start }
+.serp > img, .serp-mock, .serp .thumb-fallback { width: 120px; height: 120px; border-radius: 6px; overflow: hidden; object-fit: cover }
+.serp-t { font-size: 14px } .serp-p { font-size: 13px; color: var(--muted); margin-top: 4px }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px }
+.gallery figure { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0 }
+.gallery figcaption { font-size: 12px; color: var(--muted); line-height: 1.35 }
+.tile { aspect-ratio: 1; max-width: 100%; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); background: var(--bg) }
+.tile > img { width: 100%; height: 100%; object-fit: cover; display: block }
+pre.tree { white-space: pre; font: 12.5px/1.6 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 0 }
+pre.tree em { font-style: normal; color: var(--muted) } pre.tree b { color: var(--red); font-weight: 600 } pre.tree i { font-style: normal; color: var(--green) }
+.bp-thumb { width: 72px; height: 72px; border-radius: 6px; object-fit: cover; display: block; border: 1px solid var(--line) }
+.gallery.big { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)) }
+.ph { width: 100%; height: 100%; display: grid; place-items: center; text-align: center; color: var(--muted); font-weight: 600; padding: 10px; background: repeating-linear-gradient(45deg, var(--bg) 0 10px, var(--surface) 10px 20px) }
+.ph small { font-weight: 400 }
+.flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px }
+.flow div { border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; min-width: 0 }
+.flow b { font-size: 14px }
+pre.prompt { white-space: pre-wrap; font: 12.5px/1.55 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px; max-height: 420px; overflow: auto; margin: 8px 0 0 }
+/* Photo layout sketches: self-contained little "photos", so they keep their own colours in both themes */
+.serp-mock > div, .tile > div { width: 100%; height: 100% }
+.m-orn { position: relative; background: radial-gradient(circle at 20% 25%, #ffd98a 0 3px, transparent 4px), radial-gradient(circle at 80% 30%, #ffd98a 0 3px, transparent 4px), radial-gradient(circle at 70% 85%, #ffd98a 0 3px, transparent 4px), radial-gradient(circle at 15% 80%, #c0392b 0 9px, transparent 10px), radial-gradient(circle at 88% 70%, #d4a017 0 8px, transparent 9px), linear-gradient(160deg, #1f4d2e, #0e2a18); display: grid; place-items: center }
+.m-orn .ribbon { position: absolute; top: 0; left: 50%; width: 3px; height: 22%; background: #b8282f; transform: translateX(-50%) }
+.m-orn .hoop, .m-flat .hoop { width: 62%; aspect-ratio: 1; border-radius: 50%; border: 6px solid #c89a66; overflow: hidden; background: #f7f2ea; box-shadow: 0 4px 10px rgba(0,0,0,.35) }
+.m-orn .hoop img, .m-flat .hoop img, .m-scene .frame img, .m-wall .frame img, .m-grid img { width: 100%; height: 100%; object-fit: cover; display: block }
+.m-scene { position: relative; background: linear-gradient(#efe3cf 0 62%, #9b6b43 62%); display: grid; place-items: center }
+.m-scene .frame { width: 58%; aspect-ratio: 1; border: 7px solid #5a3a22; background: #f7f2ea; overflow: hidden; box-shadow: 0 6px 12px rgba(0,0,0,.3); transform: translateY(-4%) }
+.m-scene .prop { position: absolute; bottom: 14%; border-radius: 50% 50% 4px 4px }
+.m-scene .p1 { left: 6%; width: 16%; height: 30%; background: #6f8f5b } .m-scene .p2 { right: 7%; width: 12%; height: 18%; background: #c8553d; border-radius: 4px }
+.m-flat { background: #e9e4da; display: grid; grid-template-columns: 1fr 1fr; place-items: center; padding: 8% }
+.m-flat .hoop { width: 86%; border-width: 4px }
+.m-close { position: relative; overflow: hidden } .m-close img { width: 100%; height: 100%; object-fit: cover; transform: scale(2.2); display: block }
+.m-close .play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 34px; text-shadow: 0 2px 8px rgba(0,0,0,.6) }
+.m-info { background: #fbfaf7; color: #1d1d1b; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 12%; font: 12px/1.3 var(--body) }
+.m-info b { font: 600 15px var(--display); margin-bottom: 4px } .m-info span { border-bottom: 1px solid #e6e1d8; padding-bottom: 3px }
+.m-prev { position: relative } .m-prev img { width: 100%; height: 100%; object-fit: cover; display: block }
+.m-prev i { position: absolute; inset: 0; background-image: linear-gradient(rgba(0,0,0,.18) 1px, transparent 1px), linear-gradient(90deg, rgba(0,0,0,.18) 1px, transparent 1px); background-size: 10px 10px }
+.m-charts { display: grid; grid-template-columns: 1fr 1fr; background: #fff }
+.m-charts i { background-size: 12px 12px } .m-charts .c { background-image: linear-gradient(45deg, #c0392b 25%, #2e7d4f 25% 50%, #f1c40f 50% 75%, #2c6fb7 75%) }
+.m-charts .s { background-image: linear-gradient(#999 1px, transparent 1px), linear-gradient(90deg, #999 1px, transparent 1px), radial-gradient(circle, #333 0 2px, transparent 3px) }
+.m-wall { background: #ecebe4; display: grid; place-items: center } .m-wall .frame { width: 66%; aspect-ratio: 1; border: 6px solid #d6b98c; background: #fff; overflow: hidden }
+.m-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 6%; background: #f3efe8 } .m-grid div { overflow: hidden; border-radius: 3px; aspect-ratio: 1 }
+@media (max-width: 560px) { .card { grid-template-columns: 1fr } .thumb, .thumb-fallback { width: 100%; height: 180px } }
+@media (prefers-reduced-motion: no-preference) { button { transition: background .15s, color .15s } }
+</style>
+
+<header class="wrap top">
+  <div class="eyebrow">SoraStitch · Etsy SEO revamp · 28 Nov 2026</div>
+  <h1>Fix 246 listings, then build every new one the same way</h1>
+  <p class="sub">Copy each improved title, tags and description straight into the Etsy listing editor. Work in the order shown: Christmas and winter first, because Christmas demand drops after about 20 December.</p>
+  <div class="stats" id="stats"></div>
+</header>
+<nav class="tabs" aria-label="Sections"><div class="wrap" id="tabs"></div></nav>
+<main class="wrap">
+  <div id="view-improved" hidden></div>
+  <div id="view-pasted" hidden></div>
+  <div id="view-system" hidden></div>
+  <div id="view-current" hidden></div>
+  <div id="view-plan" hidden></div>
+  <div id="view-analysis" hidden><article class="prose" id="analysis-body"></article></div>
+</main>
+
+<template id="plan-tpl">
+<div class="plan">
+<section>
+  <div class="eyebrow">The plan</div>
+  <h2>Four phases, in this order</h2>
+  <div class="phases">
+    <div class="phase now"><span class="when">NOW · 28 Nov – 1 Dec</span><b>1. Paste the new SEO</b><span>Use the Improved tab. Christmas and winter first, then cats and animals, then the rest. About 2 minutes per listing. Tick "Pasted" as you go.</span></div>
+    <div class="phase"><span class="when">1 – 4 Dec</span><b>2. Fix the shop</b><span>Sections, featured items, review replies, Pattern Keeper test, Etsy attributes. See the checklist below.</span></div>
+    <div class="phase"><span class="when">2 – 8 Dec</span><b>3. New hero photos</b><span>Top 20 Christmas listings first: in the editor's AI photo panel, pick "Hoop ornament on a Christmas tree" or "Styled lifestyle scene" and generate, then Export all. The zip puts it at 01 and the old oak frame at 07.</span></div>
+    <div class="phase"><span class="when">3 – 15 Dec, then ongoing</span><b>4. New listings</b><span>Christmas mini sets (birds, dog breeds, gnomes), 3–5 a day, built with the blueprints below. Then the series calendar from the analysis (cats, snarky, Valentine's…).</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">Done in the app</div>
+  <h2>What I changed in your Next.js app</h2>
+  <p>Every listing you create from now on gets the new rules automatically, for single patterns and bundles.</p>
+  <ul>
+    <li><b>New SEO brief</b> (<code>lib/seo-prompt.ts</code>): written for cross stitch patterns instead of generic products. It uses the title formula from the analysis, the 13-slot tag template, the banned tag list and rules per listing type (single, mini set, bundle, bookmark, personalized, funny).</li>
+    <li><b>The cause of "dmc floss" and "aida fabric" is gone.</b> The old brief asked for two "Material / Technique" tags, which is where the supply tags came from.</li>
+    <li><b>New keyword library</b> (<code>lib/seo.ts</code>): about 60 eRank keywords replace the old list. The old list included christmas decor, fall decor, craft supplies, cross stitch supplies and "beginner cross stitch kit".</li>
+    <li><b>Safety net in code</b>, so a bad AI answer can't slip through:
+      <ul>
+        <li>Banned tags are removed, including any tag with dmc, aida, floss, kit or supplies.</li>
+        <li>"cross stitch pattern" is always tag 1.</li>
+        <li>No more than one "pdf" tag, and every tag is 20 characters or fewer.</li>
+        <li>"(Digital Download)", stitch counts and colour counts are stripped from titles.</li>
+        <li>Banned words are also removed from the keyword list saved in your browser.</li>
+      </ul></li>
+    <li><b>Bundles</b>: titles never say "geometry" or "10-in-1". They name the motifs and their use ("Christmas Ornament Cross Stitch Pattern Bundle, Set of 10…").</li>
+    <li><b>New AI photo options</b> (<code>lib/ai-mockup-prompt.ts</code>, <code>/api/mockup</code>):
+      <ul>
+        <li><b>Styled lifestyle scene (in use)</b>: an AI art director plans a themed vignette for the design.</li>
+        <li><b>Hoop ornament on a Christmas tree.</b></li>
+        <li>Before this change, one design always got the plain oak frame on a flat wall, which is the hero photo the analysis flagged.</li>
+        <li>Pick the style in the editor's AI photo panel (it defaults to "Styled lifestyle scene"), in the Templates studio, or through the MCP <code>display</code> option.</li>
+      </ul></li>
+    <li><b>Bulk rewrite script</b> (<code>scripts/revamp-listings.mts</code>): it made the Improved tab. It rewrites the title, 13 tags and opening paragraph and keeps your detailed description body, with line breaks restored. You can stop and restart it; it skips listings already done.</li>
+    <li><b>Listing zip in Etsy slot order</b> ("Export all" in the editor, <code>components/studio.tsx</code>, <code>lib/mockup.ts</code>):
+      <ul>
+        <li>Photos are named by Etsy slot: 01 AI hero, 02 hoop, 03 what's included, 04 sizes, 05 preview, 06 chart styles, 07 oak frame, 08 how your order works (instant download, or the bundle zip version for sets), 09 video.</li>
+        <li>The AI photo from the panel goes in as 01. For bundles, the bundle flat-lay photo goes in as 01.</li>
+        <li>The custom-portrait banners and the custom "How your order works" are no longer added to normal pattern listings. The linen and flat close-up images are gone.</li>
+        <li>The mockup picker is grouped: Mockups and Infographics (every listing), then Single, Bundle and Custom extras.</li>
+        <li>The hoop mockup cuts a full-rectangle design to a circle that fills the hoop.</li>
+        <li>The MCP <code>export_listing</code> uses the same order by default.</li>
+      </ul>
+      Before, the zip had 11 photos in picker order, no AI photo, and 3 custom banners on every listing. See New system → What the zip contains.</li>
+    <li>Tests were added for the tag and title guards and the new photo options; all 246 tests pass.</li>
+  </ul>
+</section>
+
+<section>
+  <div class="eyebrow">Read again: what the analysis missed</div>
+  <h2>Extra findings and corrections</h2>
+  <ol>
+    <li><b>Some "keywords" can't be tags.</b> Etsy tags are 20 characters at most. These are title-only phrases:
+      <ul>
+        <li>mini cross stitch pattern (25)</li>
+        <li>funny cross stitch pattern (26)</li>
+        <li>cat cross stitch pattern (24)</li>
+        <li>christmas ornament cross stitch (31)</li>
+        <li>birth announcement cross stitch (31)</li>
+        <li>cottagecore cross stitch (24)</li>
+        <li>bookmark cross stitch pattern (29)</li>
+      </ul>
+      Use them in titles; for tags use the short forms: mini cross stitch, funny cross stitch, cat cross stitch, christmas ornament, birth announcement, cottagecore.</li>
+    <li><b>Etsy attributes are free extra tags.</b> The analysis doesn't mention them. In the listing editor, fill Holiday (Christmas, Halloween, Easter, Valentine's), Occasion and any subject or theme fields Etsy offers. Etsy matches searches against attributes too, so they add reach without using a tag slot.</li>
+    <li><b>Category.</b> All 246 listings sit in "Craft Supplies & Tools › Patterns & How To › Patterns & Blueprints". Type "cross stitch" into the category box of one listing. If Etsy offers a more specific needlecraft or cross stitch pattern category, use it everywhere. A more specific category helps Etsy match the right searches.</li>
+    <li><b>Your descriptions lost their line breaks in the export.</b> The improved descriptions restore the paragraphs and bullets. Check the preview of the first one you paste.</li>
+    <li><b>Seasonal rotation.</b> After about 20 December, swap Christmas occasion tags (christmas gift) on winter-only designs for winter or Valentine's ones. Leave real Christmas designs as they are; they keep their history for next year.</li>
+    <li><b>Renewing costs $0.20 per listing.</b> Renewing your 5 best each week is about $1 a week.</li>
+    <li><b>Give changes 7 days</b> before you judge them in eRank. Etsy needs time to re-index and gather clicks.</li>
+    <li><b>AI photos must show your exact design.</b> The app sends the stitch chart so the AI keeps it, but check every AI photo for changed stitches, letters or colours before you upload it. A photo that doesn't match the PDF brings bad reviews.</li>
+    <li><b>Pattern Keeper:</b> only add a "Works in Pattern Keeper" badge or mention it after you have tested your PDFs.</li>
+    <li><b>26 custom listings</b> were not in the export, so they are not rewritten. They are already your best performers. Only add Christmas, memorial and anniversary phrases to their titles.</li>
+    <li>The report numbers section 7 after 9, and the KPI table's "Listings with under 5 views" comes from eRank's top 100 only. Track it there, not across the whole shop.</li>
+  </ol>
+</section>
+
+<section>
+  <div class="eyebrow">Blueprint for every new listing</div>
+  <h2>How each listing type is built</h2>
+  <p>Pick a type. The app's SEO now follows these rules, so the SEO panel output should already match. Use this to check it and to plan the photos.</p>
+  <div class="types" id="bp-types"></div>
+  <div id="bp"></div>
+</section>
+
+<section>
+  <div class="eyebrow">Images</div>
+  <h2>Photo system: 1–2 AI photos, the rest from the app</h2>
+  <ul>
+    <li><b>The zip already follows this order.</b> "Export all" names the files 01–10 by Etsy slot, so you upload them in order.</li>
+    <li><b>01, the hero, is an in-use AI photo.</b> It's the only image shown in search, so it decides whether people click. Make it in the AI photo panel before exporting:
+      <ul>
+        <li>"Hoop ornament on a Christmas tree" for ornaments and minis</li>
+        <li>"Styled lifestyle scene" (the default) for single designs</li>
+        <li>the bundle flat lay for sets</li>
+      </ul></li>
+    <li><b>02 is a second angle:</b> the app's hoop photo, which is free. To make it stronger, generate a second AI photo in another style and use it in place of 02.</li>
+    <li><b>03–06 are your app's infographics</b>, all free: what's included, finished size by fabric, pattern preview, two chart styles.</li>
+    <li><b>07 is the plain oak frame on a wall</b>, your old hero. It still works as a clean product shot further down.</li>
+    <li><b>08 is "How your order works"</b> in the version for the listing type: instant download for singles, one zip for bundles. Custom listings use the custom version (photo upload, 48 hours).</li>
+    <li><b>09 is the 5–10 second stitching video.</b></li>
+    <li><b>Keep one look across the shop:</b> the same infographic style, fonts and palette, so your listings are recognisable in search.</li>
+    <li><b>Not built yet</b> (next app work, if you want it):
+      <ul>
+        <li>a labelled grid with every motif in a set and its name</li>
+        <li>a bookmark-in-an-open-book scene</li>
+        <li>a "Works in Pattern Keeper" badge once tested</li>
+      </ul></li>
+  </ul>
+</section>
+
+<section>
+  <div class="eyebrow">Your checklist</div>
+  <h2>Tasks for you (ticks are saved in this browser)</h2>
+  <h3>Week 1: existing shop</h3>
+  <ul class="todo" data-list="w1">
+    <li><span class="t">Paste the improved title, tags and description for every Christmas and winter listing (Improved tab, filter by theme)</span><span class="prio high">High</span></li>
+    <li><span class="t">Paste the improved SEO for all remaining listings</span><span class="prio high">High</span></li>
+    <li><span class="t">Fill Etsy attributes (Holiday, Occasion, theme) on each listing while you have it open</span><span class="prio high">High</span></li>
+    <li><span class="t">Check whether a more specific cross stitch category exists; if yes, move listings to it</span><span class="prio med">Med</span></li>
+    <li><span class="t">Rename sections: Christmas Ornaments & Minis, Christmas Scenes, Winter, Cats, Animals & Birds, Bookmarks & Bookish, Funny & Quotes, Custom From Photo, Halloween (fix spelling), Bundles. Delete "cross stitch"</span><span class="prio med">Med</span></li>
+    <li><span class="t">Featured items: best cheap Christmas set first, custom portraits in slots 3–4; switch the shop sort to Custom</span><span class="prio med">Med</span></li>
+    <li><span class="t">Reply to every review, including the Pattern Keeper one</span><span class="prio med">Med</span></li>
+    <li><span class="t">Test 3 of your PDFs in Pattern Keeper; fix the export if they fail</span><span class="prio med">Med</span></li>
+    <li><span class="t">Add a thank-you message to orders that asks for a review</span><span class="prio med">Med</span></li>
+    <li><span class="t">New AI hero photo (ornament or lifestyle scene) for your top 20 Christmas listings; move the old frame photo to slot 7</span><span class="prio high">High</span></li>
+    <li><span class="t">Rename the "10-in-1 / 20-in-1 Geometry" bundles by use (the improved titles already do this)</span><span class="prio med">Med</span></li>
+  </ul>
+  <h3>Weeks 2–3: new listings</h3>
+  <ul class="todo" data-list="w2">
+    <li><span class="t">Christmas birds mini set: 12 motifs + bundle, live by 6 Dec</span><span class="prio high">High</span></li>
+    <li><span class="t">Dog breed Christmas ornaments with name alphabet: 12 + bundle, by 8 Dec</span><span class="prio high">High</span></li>
+    <li><span class="t">Gnome Christmas minis: 8 + bundle, by 10 Dec</span><span class="prio high">High</span></li>
+    <li><span class="t">Personalized pet Christmas ornament template ($3–4) alongside the $7.98 custom one</span><span class="prio med">Med</span></li>
+    <li><span class="t">Set up an Etsy bundle offer for each series</span><span class="prio med">Med</span></li>
+    <li><span class="t">Renew your 5 best performers once a week</span><span class="prio low">Low</span></li>
+  </ul>
+  <h3>Every week</h3>
+  <ul class="todo" data-list="wk">
+    <li><span class="t">eRank Rank Checker: christmas ornament cross stitch, mini cross stitch pattern, cat cross stitch pattern, snarky cross stitch</span><span class="prio low">Low</span></li>
+    <li><span class="t">Listings live a week with under 20 views: rework the title and hero photo</span><span class="prio med">Med</span></li>
+    <li><span class="t">KPIs: avg views/listing 25 → 75+, favourites 147 → 600+, sales/week 12 → 40–60, reviews 12 → 35+</span><span class="prio low">Low</span></li>
+  </ul>
+  <h3>Late Dec – April (from the analysis calendar)</h3>
+  <ul class="todo" data-list="later">
+    <li><span class="t">Cats series (black, tuxedo, calico, ginger, grey): 14 + bundle, by 31 Dec</span><span class="prio med">Med</span></li>
+    <li><span class="t">Snarky quotes: 20 + 2 bundles, by 31 Dec</span><span class="prio med">Med</span></li>
+    <li><span class="t">Valentine's minis + snarky love quotes, by 5 Jan; 2027 temperature trackers, by 5 Jan</span><span class="prio med">Med</span></li>
+    <li><span class="t">Bookmark sets (cats, mushrooms, florals, winter), by 20 Jan; baby birth announcement samplers, by 31 Jan</span><span class="prio med">Med</span></li>
+    <li><span class="t">Easter minis by 10 Feb (Easter is 28 Mar 2027); birth-month flowers with names by 20 Mar (Mother's Day is 9 May 2027)</span><span class="prio med">Med</span></li>
+  </ul>
+</section>
+</div>
+</template>
+
+<script id="data" type="application/json">__DATA__</script>
+<script id="report" type="text/markdown">__REPORT__</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script>
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} } };
+const done = new Set(store.get("ss-done", []));
+const checks = new Set(store.get("ss-checks", []));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const $ = id => document.getElementById(id);
+const JUNK = /\((?:[^)]*\b(?:digital|download|pdf|instant|chart)\b[^)]*)\)|\b\d+\s*[x×]\s*\d+(?:\s*stitch(?:es)?)?\b|\b\d+\s+(?:dmc\s+)?colou?rs?\b|\b(?:instant\s+)?digital download\b/gi;
+const THEME_ORDER = ["christmas", "winter", "cats", "animals", "birds", "funny", "bookish", "halloween"];
+const rank = t => { const i = THEME_ORDER.indexOf(t); return i < 0 ? 99 : i };
+
+const listings = DATA.listings.map(l => ({ ...l, junk: (l.title.match(JUNK) || []).length > 0, imp: DATA.improved[l.listing_id] }))
+  .sort((a, b) => rank(a.imp?.theme) - rank(b.imp?.theme));
+
+function copy(btn, text) {
+  const ok = () => { const t = btn.textContent; btn.classList.add("copied"); btn.textContent = "Copied"; setTimeout(() => { btn.classList.remove("copied"); btn.textContent = t }, 1400) };
+  const fallback = () => { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); ok() } catch {} ta.remove() };
+  try { navigator.clipboard.writeText(text).then(ok, fallback) } catch { fallback() }
+}
+// Browsers only accept PNG images on the clipboard, so the embedded JPEG is redrawn as PNG first.
+function pngBlob(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => { const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext("2d").drawImage(img, 0, 0); c.toBlob(b => b ? resolve(b) : reject(new Error("no image")), "image/png") };
+    img.onerror = reject; img.src = dataUrl;
+  });
+}
+// Prompt + listing photo in one clipboard item (paste once into ChatGPT/Gemini); text only if the browser refuses.
+function copyWithPhoto(btn, text, photo) {
+  const label = btn.textContent, flash = msg => { btn.classList.add("copied"); btn.textContent = msg; setTimeout(() => { btn.classList.remove("copied"); btn.textContent = label }, 1800) };
+  if (!photo || !window.ClipboardItem || !navigator.clipboard?.write) { copy(btn, text); return }
+  const items = { "image/png": pngBlob(photo) };
+  if (text) items["text/plain"] = new Blob([text], { type: "text/plain" });
+  navigator.clipboard.write([new ClipboardItem(items)]).then(() => flash(text ? "Copied prompt + photo" : "Copied photo"), () => text ? copy(btn, text) : flash("Copy failed"));
+}
+function thumb(l) {
+  const src = l.image_urls?.[0]?.replace("il_fullxfull", "il_340x270");
+  return src ? `<img class="thumb" loading="lazy" alt="" data-id="${l.listing_id.slice(-4)}" src="${esc(src)}">` : `<div class="thumb-fallback">#${l.listing_id.slice(-4)}</div>`;
+}
+// Etsy images can be blocked (e.g. inside a sandboxed viewer); show the listing number instead.
+document.addEventListener("error", e => { const t = e.target; if (t.matches?.("img.thumb")) t.outerHTML = `<div class="thumb-fallback">#${t.dataset.id}</div>`; else if (t.tagName === "IMG") t.style.visibility = "hidden" }, true);
+const editUrl = id => `https://www.etsy.com/your/shops/me/listing-editor/edit/${id}`;
+
+/* ---------- Tabs ---------- */
+const TABS = [["improved", "Improved listings", () => listings.filter(l => l.imp && !done.has(l.listing_id)).length], ["pasted", "Pasted on Etsy", () => listings.filter(l => l.imp && done.has(l.listing_id)).length], ["system", "New system: before → after"], ["current", "Current listings", listings.length], ["plan", "Plan & checklist"], ["analysis", "eRank analysis"]];
+function route() {
+  const id = TABS.some(t => t[0] === location.hash.slice(1)) ? location.hash.slice(1) : "improved";
+  $("tabs").innerHTML = TABS.map(([k, label, n]) => `<a href="#${k}" ${k === id ? 'aria-current="page"' : ""}>${label}${n !== undefined ? `<span class="count">${typeof n === "function" ? n() : n}</span>` : ""}</a>`).join("");
+  for (const [k] of TABS) $("view-" + k).hidden = k !== id;
+}
+addEventListener("hashchange", route);
+
+function stats() {
+  const imp = listings.filter(l => l.imp);
+  const s = [[listings.length, "live listings"], [listings.filter(l => l.junk).length, "titles with counts / 'digital download'"], [imp.length, "rewritten"], [imp.filter(l => done.has(l.listing_id)).length, "pasted into Etsy"]];
+  $("stats").innerHTML = s.map(([n, t]) => `<div class="stat"><b>${n}</b><span>${t}</span></div>`).join("");
+}
+
+/* ---------- Improved ---------- */
+const themes = [...new Set(listings.map(l => l.imp?.theme).filter(Boolean))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+const types = [...new Set(listings.map(l => l.imp?.listingType).filter(Boolean))];
+$("view-improved").innerHTML = `<div class="toolbar">
+  <input type="search" id="q-imp" placeholder="Search titles, tags…" aria-label="Search improved listings">
+  <select id="f-theme" aria-label="Theme"><option value="">All themes</option>${themes.map(t => `<option>${t}</option>`).join("")}</select>
+  <select id="f-type" aria-label="Listing type"><option value="">All types</option>${types.map(t => `<option>${t}</option>`).join("")}</select>
+  <button id="dl-photos" title="Downloads the first photo of the first 10 listings in Improved listings (after search and filters; pasted listings are not included), numbered 01–10. Browsers hold only one image on the clipboard, so drag the 10 files into ChatGPT together.">Download first photos (10)</button>
+</div><div class="list grid2" id="list-imp"></div>`;
+let shownRows = [];
+function renderImproved() {
+  const q = $("q-imp").value.toLowerCase(), th = $("f-theme").value, ty = $("f-type").value;
+  const rows = listings.filter(l => l.imp && !done.has(l.listing_id) && (!th || l.imp.theme === th) && (!ty || l.imp.listingType === ty)
+    && (!q || (l.imp.title + " " + l.imp.tags.join(" ") + " " + l.title).toLowerCase().includes(q)));
+  shownRows = rows;
+  $("list-imp").innerHTML = rows.length ? rows.map(cardHtml).join("") : `<div class="empty">${done.size && !q && !th && !ty ? "Everything is pasted. See the Pasted on Etsy tab." : "No listings match. Clear the search or filters."}</div>`;
+}
+// Listings ticked "Pasted" move here; unticking moves them back to Improved listings.
+function renderPasted() {
+  const rows = listings.filter(l => l.imp && done.has(l.listing_id));
+  $("view-pasted").innerHTML = rows.length ? `<p class="note" style="margin:16px 0">${rows.length} listing${rows.length === 1 ? "" : "s"} pasted into Etsy. Press <b>Move back</b> to return one to Improved listings.</p><div class="list grid2">${rows.map(cardHtml).join("")}</div>`
+    : `<div class="empty">Nothing pasted yet. Press <b>Pasted ✓</b> on a listing in Improved listings once its new title, description and tags are on Etsy.</div>`;
+}
+function cardHtml(l) {
+    const m = l.imp, isDone = done.has(l.listing_id);
+    return `<article class="card ${isDone ? "done" : ""}" data-id="${l.listing_id}">
+      ${thumb(l)}
+      <div class="body">
+        <div class="meta"><span class="chip">${esc(m.theme)}</span><span class="chip green">${esc(m.listingType)}</span><span>$${esc(l.price)}</span>
+          <a class="link" href="${editUrl(l.listing_id)}" target="_blank" rel="noopener">Edit on Etsy ↗</a><a class="link" href="${esc(l.url)}" target="_blank" rel="noopener">View ↗</a>
+          <span class="row" style="margin-left:auto"><button data-copy="title">Copy title</button><button data-copy="description">Copy desc</button><button data-copy="tags">Copy tags</button><button data-done class="${isDone ? "" : "primary"}" title="${isDone ? "Move back to Improved listings" : "Done on Etsy: move to the Pasted on Etsy tab"}">${isDone ? "Move back" : "Pasted ✓"}</button></span></div>
+        <div class="old">${esc(l.title)}</div>
+        <div class="meta">Title ${badge(score(titleChecks(l.title)))} → ${badge(score(titleChecks(m.title)))} · Tags ${badge(score(tagChecks(m.tags)))} · Description ${badge(score(descChecks(l.description, l.title)))} → ${badge(score(descChecks(m.description, m.title)))}</div>
+        <div class="cols">
+        <div class="field"><div class="field-head">Title <span class="n">${m.title.length}/140</span><button data-copy="title">Copy title</button></div><div class="field-body title">${esc(m.title)}</div></div>
+        <div class="field"><div class="field-head">Description <span class="n">${m.description.length} chars</span><span class="row"><button data-expand>Show all</button><button data-copy="description">Copy description</button></span></div>
+          <div class="field-body desc"><mark class="new">${esc(m.description.split("\n\n")[0])}</mark>${esc(m.description.slice(m.description.split("\n\n")[0].length))}</div></div>
+        <div class="field"><div class="field-head">Tags <span class="n">${m.tags.length}/13</span><button data-copy="tags">Copy all 13</button></div>
+          <div class="field-body"><div class="tags">${m.tags.map(t => `<span class="tag">${esc(t)}<i>${t.length}</i></span>`).join("")}</div></div></div>
+        </div>
+        <div class="field"><div class="field-head">AI photos 01 + 02 <span class="row">${listingPrompts(l).map(([label], k) => `<button data-prompt="${k}">Copy ${esc(label.split(":")[0])} prompt</button>`).join("")}<button data-both>Copy both prompts</button>${DATA.heroes?.[l.listing_id] ? `<button data-photo>Copy photo</button>` : ""}</span></div>
+          <div class="field-body note">${DATA.heroes?.[l.listing_id] ? `Each prompt button (and <b>Copy both prompts</b>, which makes both images in one chat) copies the prompt <b>and this listing's first photo</b> (it shows the design): paste once into ChatGPT, Gemini or any image tool. If the tool only takes the text, press <b>Copy photo</b> and paste again.` : `Paste into ChatGPT, Gemini or any image tool and <b>attach this listing's current first photo</b> (it shows the design).`} ${listingPrompts(l).map(([label]) => esc(label)).join(" · ")}. Check that the stitches and text match before uploading.</div></div>
+        <p class="note">Highlighted: new opening with the main search phrase. The rest is your original description with line breaks restored.</p>
+        <details><summary>Old description</summary><div class="desc open" style="margin-top:8px">${esc(l.description)}</div></details>
+      </div></article>`;
+}
+// The listing's first photo for each of the first 10 shown cards, as numbered files (01-<id>.jpg … 10-<id>.jpg).
+$("view-improved").addEventListener("click", e => {
+  const btn = e.target.closest("#dl-photos"); if (!btn) return;
+  const batch = shownRows.filter(l => DATA.heroes?.[l.listing_id]).slice(0, 10);
+  batch.forEach((l, i) => setTimeout(() => { const a = document.createElement("a"); a.href = DATA.heroes[l.listing_id]; a.download = `${String(i + 1).padStart(2, "0")}-${l.listing_id}.jpg`; document.body.appendChild(a); a.click(); a.remove() }, i * 250));
+  const t = btn.textContent; btn.textContent = batch.length ? `Downloading ${batch.length}…` : "No photos"; setTimeout(() => btn.textContent = t, 2500);
+});
+$("view-improved").addEventListener("input", e => { if (e.target.matches("#q-imp, #f-theme, #f-type")) renderImproved() });
+for (const view of ["view-improved", "view-pasted"]) $(view).addEventListener("click", e => {
+  const card = e.target.closest(".card"); if (!card) return;
+  const l = listings.find(x => x.listing_id === card.dataset.id);
+  const b = e.target.closest("button[data-copy]");
+  if (b) { const f = b.dataset.copy; copy(b, f === "tags" ? l.imp.tags.join(", ") : l.imp[f]) }
+  const pb = e.target.closest("button[data-prompt]");
+  if (pb) copyWithPhoto(pb, listingPrompts(l)[+pb.dataset.prompt][1], DATA.heroes?.[l.listing_id]);
+  const bb = e.target.closest("button[data-both]");
+  if (bb) copyWithPhoto(bb, bothPrompts(l), DATA.heroes?.[l.listing_id]);
+  const ph = e.target.closest("button[data-photo]");
+  if (ph) copyWithPhoto(ph, "", DATA.heroes?.[l.listing_id]);
+  if (e.target.closest("button[data-expand]")) { const d = card.querySelector(".desc"); d.classList.toggle("open"); e.target.textContent = d.classList.contains("open") ? "Collapse" : "Show all" }
+});
+for (const view of ["view-improved", "view-pasted"]) $(view).addEventListener("click", e => {
+  const btn = e.target.closest("button[data-done]"); if (!btn) return;
+  const id = btn.closest(".card").dataset.id;
+  done.has(id) ? done.delete(id) : done.add(id); store.set("ss-done", [...done]);
+  renderImproved(); renderPasted(); stats(); route();
+});
+
+/* ---------- Current ---------- */
+$("view-current").innerHTML = `<div class="toolbar"><input type="search" id="q-cur" placeholder="Search current titles…" aria-label="Search current listings">
+  <label class="check"><input type="checkbox" id="only-junk"> Only titles with counts / format words</label></div>
+  <p class="sub" style="margin-bottom:14px">Red marks the parts of a title that waste space: stitch counts, colour counts and "(Digital Download)". Tags are not in the export (Etsy hides them from public pages); eRank shows the most used ones in the analysis tab.</p>
+  <div class="list" id="list-cur"></div>`;
+function renderCurrent() {
+  const q = $("q-cur").value.toLowerCase(), only = $("only-junk").checked;
+  const rows = listings.filter(l => (!only || l.junk) && (!q || l.title.toLowerCase().includes(q)));
+  $("list-cur").innerHTML = rows.length ? rows.map(l => `<article class="card">${thumb(l)}<div class="body">
+    <div class="meta">${l.junk ? '<span class="chip red">title wastes space</span>' : '<span class="chip green">title ok-ish</span>'}<span>$${esc(l.price)}</span><span>${l.image_urls?.length || 0} photos</span><span>${l.description.length} char description</span>
+      <a class="link" href="${esc(l.url)}" target="_blank" rel="noopener">View ↗</a></div>
+    <div class="title-cur">${esc(l.title).replace(JUNK, m => `<mark class="junk">${m}</mark>`)} <span class="n" style="font:12px var(--mono);color:var(--muted)">${l.title.length}/140</span></div>
+    <details><summary>Current description</summary><div class="desc open" style="margin-top:8px">${esc(l.description)}</div></details>
+  </div></article>`).join("") : `<div class="empty">No listings match.</div>`;
+}
+$("view-current").addEventListener("input", renderCurrent);
+
+/* ---------- Analysis ---------- */
+const md = document.getElementById("report").textContent;
+$("analysis-body").innerHTML = window.marked ? marked.parse(md) : `<pre style="white-space:pre-wrap">${esc(md)}</pre>`;
+$("analysis-body").querySelectorAll("table").forEach(t => { const d = document.createElement("div"); d.className = "tbl"; t.replaceWith(d); d.appendChild(t) });
+
+/* ---------- Plan ---------- */
+$("view-plan").innerHTML = document.getElementById("plan-tpl").innerHTML;
+const BLUEPRINTS = DATA.blueprints;
+function renderBlueprint(id) {
+  const b = BLUEPRINTS.find(x => x.id === id);
+  document.querySelectorAll("#bp-types button").forEach(x => x.setAttribute("aria-pressed", x.dataset.id === id));
+  $("bp").innerHTML = `<p>${esc(b.when)}</p>
+    <h3>Title</h3><div class="formula">${esc(b.title)}</div><p class="sub">Example: <b>${esc(b.example)}</b> <span class="n" style="font:12px var(--mono)">(${b.example.length}/140)</span></p>
+    <h3>13 tags</h3><div class="tags">${b.tags.map(t => `<span class="tag">${esc(t)}<i>${t.length}</i></span>`).join("")}</div>
+    <h3>Description outline</h3><ol>${b.description.map(d => `<li>${esc(d)}</li>`).join("")}</ol>
+    <h3>Photos</h3><div class="tbl"><table><thead><tr><th>#</th><th>Preview</th><th>Image</th><th>Made with</th><th>How</th></tr></thead><tbody>
+    ${b.photos.map((p, i) => `<tr><td>${i + 1}</td><td>${(() => { const h = p[2].toLowerCase(), id = /info-included|what's included/.test(h) ? "info-included" : /info-sizes|finished size/.test(h) ? "info-sizes" : /info-preview|pattern preview/.test(h) ? "info-preview" : /chart-styles|chart styles/.test(h) ? "info-chart-styles" : /frame-photo|default display/.test(h) ? "frame-photo" : /info-order-bundle/.test(h) ? "info-order-bundle" : /info-order-download/.test(h) ? "info-order-download" : /custom listing: info-order/.test(h) ? "x-custom-info-order" : /hoop-photo/.test(h) ? "hoop-photo" : "", r = p[1] === "app" && id && (DATA.samples || []).find(x => x.name.includes(id)); return r ? `<img class="bp-thumb" alt="" src="${r.src}">` : `<div class="bp-thumb ph"><small>${({ ai: "AI photo", vid: "video", you: "you add", app: "app" })[p[1]]}</small></div>` })()}</td><td>${esc(p[0])}</td><td><span class="src ${p[1]}">${({ ai: "AI photo", app: "App, free", vid: "App video", you: "You" })[p[1]]}</span></td><td>${esc(p[2])}</td></tr>`).join("")}
+    </tbody></table></div>
+    <p class="sub">Price: ${esc(b.price)}</p>`;
+}
+$("bp-types").innerHTML = BLUEPRINTS.map(b => `<button data-id="${b.id}" aria-pressed="false">${esc(b.label)}</button>`).join("");
+$("bp-types").addEventListener("click", e => { const b = e.target.closest("button"); if (b) renderBlueprint(b.dataset.id) });
+renderBlueprint(BLUEPRINTS[0].id);
+document.querySelectorAll(".todo").forEach(ul => {
+  ul.querySelectorAll("li").forEach((li, i) => {
+    const key = ul.dataset.list + ":" + i, on = checks.has(key);
+    li.classList.toggle("checked", on);
+    li.insertAdjacentHTML("afterbegin", `<input type="checkbox" id="c-${key.replace(/\W/g, "-")}" ${on ? "checked" : ""} aria-label="Done">`);
+    li.querySelector("input").addEventListener("change", e => { e.target.checked ? checks.add(key) : checks.delete(key); store.set("ss-checks", [...checks]); li.classList.toggle("checked", e.target.checked) });
+  });
+});
+
+
+const UNIVERSAL_PROMPT = "Create ONE photorealistic, high-end Etsy main listing photo of the cross stitch design in the ATTACHED IMAGE, shown as a finished, hand-stitched piece, in the style of a bestselling Etsy cross stitch shop: a lush, overhead flat lay.\n\nSTEP 1 – READ THE DESIGN: study the attached preview. Work out its subject, its season or occasion (only if the design itself shows one), its niche (for example Christmas, Halloween, autumn, spring, cats, witchy, cottagecore, botanical, nautical, bookish, folk art, religious, baby) and its main thread colours. Plan the whole photo around what you find. Never add a season or theme the design does not show.\n\nSTEP 2 – DESIGN FIDELITY (most important): stitch exactly this design: the same subject, shapes, outlines, proportions, colours, placement and every letter of any text, spelled the same. Do not redraw, simplify, smooth, restyle, add or remove anything, and add no extra motifs, borders or text on the fabric. Transparent or empty areas of the preview are plain, unstitched fabric.\n\nSTEP 3 – FABRIC COLOUR: stitch it on 14-count Aida in a soft colour that flatters the design and makes its threads pop: blush pink, sage green, lavender, powder blue, warm cream, oatmeal, or deep forest green for bright Christmas designs. Never a colour close to the design's main colours.\n\nSTEP 4 – PRESENTATION: choose whichever suits this design best:\n- a round embroidery hoop: honey or light oak wood, dark walnut, or an ornate antique gold rim, often with a satin ribbon bow tied at the brass screw at the top; a design that fills its whole rectangle is shown cut to a neat circle inside the hoop,\n- a square or rectangular rustic wood frame (warm chestnut, walnut or weathered barnwood, no glass), or\n- no hoop at all: the stitched fabric laid flat, with the props around it.\nThe design is centred with a narrow, even margin of plain fabric. The camera looks straight down from directly above (a flat lay). The hoop, frame or fabric fills about 80–90% of the image and is fully visible.\n\nSTEP 5 – SCENE: a lush, abundant border of props on ALL four sides, overlapping and partly cropped by the image edges, chosen for the design's theme and echoing its colours: fresh flowers and foliage, satin and velvet ribbons, folded lace or linen, and seasonal objects (for example pinecones, baubles, holly and fairy-light bokeh for Christmas; pumpkins, autumn leaves, candles and dried lavender for Halloween and autumn; seashells, starfish and coral for coastal; books, a teacup and a lantern for cosy bookish; potted plants and moss for botanical; herbs, potion bottles and crystals for witchy). Props never cover or overlap the stitching. No live animals, people or hands.\n\nSTEP 6 – REAL CROSS STITCH: it must look like a genuine hand-stitched piece photographed in person, never digital, printed, painted or rendered. Every stitch is a complete, plump X of two strands of cotton floss, all the same size and lined up in neat rows and columns on the Aida grid, with a slight raised texture and a soft satin sheen. Each colour area is solid thread of one flat colour: no gradients, blending, blur or glitter. Outlines are crisp stepped lines of stitches. The unstitched Aida shows its woven blocks and holes.\n\nSTEP 7 – PHOTOGRAPHY: warm, golden, softly diffused light, rich saturated colour and a gentle warm vignette at the corners, while the thread colours stay true. The whole stitched piece is tack-sharp; props toward the edges may fall slightly soft. Premium, cosy, magazine-quality styled product photography.\n\nOUTPUT: one image at high resolution (at least 2000 px on the shorter side). No text, captions, logos, watermarks, collage or inset.";
+const UNIVERSAL_CLOSEUP = "Create ONE photorealistic close-up macro photo of the cross stitch design in the ATTACHED IMAGE, shown as a finished, hand-stitched piece.\n\nDESIGN FIDELITY (most important): stitch exactly this design: the same subject, shapes, outlines, proportions, colours, placement and every letter of any text. Do not redraw, simplify, smooth, add or remove anything. Transparent or empty areas of the preview are plain, unstitched fabric.\n\nCOMPOSITION: an extreme close-up of the stitched fabric, photographed from a low angle of about 40 degrees so the design is seen slightly in perspective. The Aida fabric fills the ENTIRE image, edge to edge on all four sides: no fabric edges, frayed borders, table, surface, background, shadow or anything beneath or behind the fabric may be visible. The stitched design fills most of the image (about 85–95%), with only plain Aida around it, and may be cropped slightly at the image edges rather than show anything beyond the fabric. No hoop, no frame, no props, no hands.\n\nFOCUS: shallow depth of field. The centre of the design is tack-sharp, so every individual X stitch, the twist of the floss and the holes of the Aida are clearly visible; the far part of the fabric softly blurs.\n\nREAL CROSS STITCH: a genuine hand-stitched piece, never digital, printed or painted. Every stitch is a complete, plump X of two strands of cotton floss, all the same size, lined up in neat rows on the Aida grid, with a raised texture and a soft satin sheen. Each colour area is solid thread of one flat colour; outlines are crisp stepped lines of stitches.\n\nPHOTOGRAPHY: soft, warm natural light from the side, accurate white balance so the Aida stays cream-white and the thread colours are true, rich colour, macro-level detail. High resolution (at least 2000 px on the shorter side). No text, logos or watermarks.";
+/* ---------- AI photo prompts (for your own image tool: ChatGPT, Gemini, Midjourney…) ---------- */
+const THEME_SCENES = {
+  christmas: "a cosy Christmas vignette: pine branches, red berries, red and gold glass baubles, a tartan throw and warm fairy-light bokeh behind",
+  winter: "a snowy winter-cabin mood: a cream knitted throw, pinecones, a mug of cocoa and soft white fairy lights",
+  cats: "a cosy cat-lover corner: balls of yarn, a teacup on a saucer, a lace doily and a small green plant",
+  animals: "a warm farmhouse table: wildflowers in a glass jar, a gingham cloth and a wooden spoon",
+  birds: "a garden window sill: fresh flowers, trailing ivy and a small wooden birdhouse",
+  floral: "fresh-cut flowers in a vase, sprigs of gypsophila and a folded cotton cloth",
+  nautical: "seashells, starfish, sea glass and a pale driftwood surface",
+  religious: "a calm, soft scene: a lit candle, an open old book and white flowers",
+  fantasy: "a magical evening scene: candles, an old leather book, little moon and star trinkets and deep blue bokeh",
+  food: "a bright kitchen counter: a ceramic jug, fresh lemons and a striped tea towel",
+  bookish: "stacked old books, a cup of tea, reading glasses and a small vase of flowers",
+  funny: "a tidy desk: a coffee mug, a notebook, pencils in a cup and a small plant",
+  halloween: "small pumpkins, autumn leaves, candles and a warm orange glow",
+  nature: "a rustic table with moss, ferns, pinecones and weathered wood",
+};
+const sceneFor = theme => THEME_SCENES[theme] || "a few props that match the design's subject and season, in colours that echo the thread colours";
+const FIDELITY = "Use the ATTACHED IMAGE as the exact design. DESIGN FIDELITY (most important): copy the stitched design from the attached image exactly: the same subject, shapes, outlines, proportions, colours and every letter of any text. Do not redraw, simplify, smooth, add or remove anything. Ignore the frame, hoop, background, props and any text overlays in the attached image; use only the stitched design itself.";
+const FINISH = "PHOTOGRAPHY: warm soft window light from the left with accurate white balance, so the Aida stays white and the thread colours are true. The whole stitched piece is tack-sharp; only the background melts into soft bokeh. High resolution (at least 2000 px on the shorter side). No text, logos, watermarks, hands or people.";
+function promptHero(subject, theme) {
+  return UNIVERSAL_PROMPT.replace("of the cross stitch design in the ATTACHED IMAGE,", `of the cross stitch design in the ATTACHED IMAGE ("${subject}"),`) + `\n\nSCENE HINT for this design: ${sceneFor(theme)}.`;
+}
+function promptOrnament(subject) {
+  return [`Create a photorealistic, high-end Etsy main listing photo of this finished cross stitch: "${subject}", made into a Christmas ornament.`, FIDELITY,
+    "PRESENTATION: the design is stitched in a small round wooden embroidery hoop (warm honey wood, brass screw) hanging from a red ribbon loop on a softly lit Christmas tree branch. The hoop faces the camera straight on and fills about 85–90% of the image.",
+    "SCENE: pine needles, two or three glass baubles in the design's own colours and warm fairy-light bokeh behind. Nothing covers the stitching.",
+    DATA.realStitch, FINISH].join("\n\n");
+}
+function promptDetail(subject) {
+  return UNIVERSAL_CLOSEUP.replace("of the cross stitch design in the ATTACHED IMAGE", `of the cross stitch design in the ATTACHED IMAGE ("${subject}")`);
+}
+function promptBundle(subject, n) {
+  return [`Create a photorealistic, high-end Etsy main listing photo of a bundle of ${n || "all the"} finished mini cross stitches: "${subject}".`,
+    `Use the ATTACHED IMAGE as the exact designs. DESIGN FIDELITY (most important): every design in the attached image appears exactly once, each in its own small round wooden embroidery hoop, with the same subject, shapes, colours and any letters. Do not swap, merge, redraw or invent designs. Ignore any text banners or frames in the attached image.`,
+    `LAYOUT: a top-down flat lay of ${n || "the"} small hoops in a neat, evenly spaced grid, all the same size, each with its brass screw at the top, filling about 80% of the square image. If there are more than 16 designs, show the 12–16 most colourful ones.`,
+    "SETTING: a warm wooden or cream surface with a few props around the outer edges and corners (greenery, floss skeins, small scissors), never covering a hoop.",
+    DATA.realStitch, FINISH].join("\n\n");
+}
+const setSize = t => +(t.match(/set of (\d+)|(\d+)\s*(?:-in-1|in 1|designs|patterns|mini)/i)?.slice(1).find(Boolean) || 0);
+// Both prompts in one paste, clearly separated, so the image tool makes two separate images from the one photo.
+function bothPrompts(l) {
+  const p = listingPrompts(l), bar = "=".repeat(12);
+  return [`I am attaching ONE photo of a cross stitch design. Run the ${p.length} prompts below SEPARATELY on that same photo and give me ${p.length} separate images, one per prompt, in order. Do not combine them into one image. Finish image 1 before starting image 2.`,
+    ...p.map(([label, text], i) => `${bar} PROMPT ${i + 1} of ${p.length} (${label}) ${bar}\n\n${text}`), `${bar} END OF PROMPTS ${bar}`].join("\n\n");
+}
+function listingPrompts(l) {
+  const m = l.imp, subject = m.title.split(",")[0].replace(/\s*cross stitch pattern( bundle)?/i, "").trim() + " cross stitch";
+  if (m.listingType === "bundle" || m.listingType === "mini-set") return [["01 hero: bundle flat lay", promptBundle(subject, setSize(l.title + " " + m.title))], ["02: one favourite design close up", promptDetail(subject)]];
+  return [["01 hero: styled flat lay", promptHero(subject, m.theme)], ["02: close-up detail", promptDetail(subject)]];
+}
+
+/* ---------- Scoring (same rules as the new SEO brief) ---------- */
+const INS = DATA.instructions, BANNED = new Set(INS.banned);
+const isBanned = t => BANNED.has(t) || /\b(dmc|aida|floss|kit|kits|supplies)\b/.test(t) || /^(digital|instant|printable)\b/.test(t);
+const USE = /gift|decor|ornament|wall art|hoop art|nursery|bookmark|sign|sampler/i;
+function titleChecks(t) {
+  const phrases = t.split(",").map(s => s.trim()).filter(Boolean), at = t.toLowerCase().indexOf("cross stitch pattern");
+  return [
+    ["Main search phrase in the first 45 characters", at >= 0 && at < 45, 2],
+    ["Starts with the subject, not \"Cross Stitch Pattern:\" or \"Digital\"", !/^(digital|cross stitch|pdf)/i.test(t), 1],
+    ["No stitch counts, colour counts or \"(Digital Download)\"", !(t.match(JUNK) || []).length, 2],
+    ["4–5 searchable phrases separated by commas", phrases.length >= 4, 2, phrases.length === 3 ? 1 : 0],
+    ["Uses most of the 140 characters (90+)", t.length >= 90, 2, t.length >= 60 ? 1 : 0],
+    ["Names a use or a buyer (gift, decor, ornament, wall art…)", USE.test(t), 1],
+  ];
+}
+function tagSlot(t) {
+  if (t === "cross stitch pattern") return "core";
+  if (/counted/.test(t)) return "format";
+  if (/needlepoint|embroidery pattern|pattern bundle|cross stitch bundle/.test(t)) return "alt word";
+  if (/easy|beginner/.test(t)) return "ease";
+  if (/gift|present/.test(t)) return /christmas gift|mothers day|baby shower|birthday|housewarming|valentine|anniversary|wedding/.test(t) ? "occasion" : "buyer gift";
+  if (/^(modern|mini|small)\b/.test(t)) return "size/style";
+  if (/cottagecore|witchy|folk|vintage|kawaii|academia|celestial|boho|retro|nordic|gothic|rustic|farmhouse|coastal/.test(t)) return "aesthetic";
+  if (/ornament|decor|wall art|hoop art|bookmark|nursery|sign|sampler/.test(t)) return "use";
+  if (/winter|christmas|xmas|halloween|easter|valentine|spring|summer|autumn|fall/.test(t)) return "season";
+  return "subject";
+}
+function tagChecks(tags) {
+  const slots = tags.map(tagSlot), ok = tags.filter(t => !isBanned(t));
+  return [
+    ["All 13 tags used", tags.length === 13, 2],
+    ["\"cross stitch pattern\" included (5.1K searches)", tags.includes("cross stitch pattern"), 1],
+    ["No supply / format / dead tags (dmc floss, digital download…)", ok.length === tags.length, 2],
+    ["A buyer gift tag (cat lover gift, book lover gift…)", ok.some(t => tagSlot(t) === "buyer gift"), 1],
+    ["A use or occasion tag (christmas ornament, nursery decor…)", ok.some(t => ["use", "occasion"].includes(tagSlot(t))), 1],
+    ["An aesthetic or season tag (cottagecore, winter…)", ok.some(t => ["aesthetic", "season"].includes(tagSlot(t))), 1],
+    ["2+ tags specific to this design's subject", slots.filter(s => s === "subject").length >= 2, 1],
+    ["Long-tail phrases (average 14+ characters)", tags.reduce((a, t) => a + t.length, 0) / tags.length >= 14, 1],
+  ];
+}
+function descChecks(d, title) {
+  const first = d.slice(0, 200).toLowerCase(), main = title.split(",")[0].toLowerCase().trim();
+  return [
+    ["First sentences repeat the title's main phrase", first.includes(main) || first.includes(main.replace(/ pattern$/, "")), 3],
+    ["Says it's a digital pattern with colour + B/W PDFs", /digital/i.test(d) && /pdf/i.test(d), 2],
+    ["Finished sizes by fabric count", /\b(14|16|18)\s*ct\b|count/i.test(d), 2],
+    ["Who it's for / what to make with it", /ideal for|perfect for|gift|makes a/i.test(d), 2],
+    ["Stitch count or DMC colours listed", /stitches|dmc/i.test(d), 1],
+  ];
+}
+const score = checks => Math.min(10, checks.reduce((a, [, ok, pts, partial = 0]) => a + (ok ? pts : partial), 0));
+const OLD_TAGS = ["cross stitch", "dmc floss", "digital download", "aida fabric", "handmade gift", "gift for stitcher", "counted cross", "holiday decor", "christmas decor", "cross stitch pdf", "digital pdf", "full stitches", "festive design"];
+const OLD_TAG_WHY = { "cross stitch": "fine, but very broad", "dmc floss": "thread shoppers, not pattern buyers", "digital download": "8.6M competing listings", "aida fabric": "fabric shoppers", "handmade gift": "2.5M listings, not cross stitch", "gift for stitcher": "almost no searches", "counted cross": "cut-off phrase, no searches", "holiday decor": "physical decor shoppers", "christmas decor": "physical decor shoppers", "cross stitch pdf": "under 20 searches", "digital pdf": "duplicate format tag", "full stitches": "nobody searches this", "festive design": "nobody searches this" };
+const avg = a => (a.reduce((x, y) => x + y, 0) / a.length);
+const imp = listings.filter(l => l.imp);
+const AVG = {
+  title: [avg(imp.map(l => score(titleChecks(l.title)))), avg(imp.map(l => score(titleChecks(l.imp.title))))],
+  tags: [score(tagChecks(OLD_TAGS)), avg(imp.map(l => score(tagChecks(l.imp.tags))))],
+  desc: [avg(imp.map(l => score(descChecks(l.description, l.title)))), avg(imp.map(l => score(descChecks(l.imp.description, l.imp.title))))],
+};
+const badge = (n, cls = "") => `<span class="score ${n >= 8 ? "good" : n >= 5 ? "mid" : "bad"} ${cls}">${(+n).toFixed(n % 1 ? 1 : 0)}<small>/10</small></span>`;
+const bar = n => `<div class="bar"><i style="width:${n * 10}%" class="${n >= 8 ? "good" : n >= 5 ? "mid" : "bad"}"></i></div>`;
+const checklist = checks => `<ul class="checks">${checks.map(([t, ok, , partial]) => `<li class="${ok ? "ok" : partial ? "part" : "no"}"><b>${ok ? "✓" : partial ? "◐" : "✗"}</b>${esc(t)}</li>`).join("")}</ul>`;
+
+/* ---------- Photo mocks (illustrations of the layout, built from the listing's own image) ---------- */
+function mock(kind, img, label) {
+  const pic = img ? `<img alt="" src="${esc(img)}">` : "";
+  const inner = {
+    ornament: `<div class="m-orn"><span class="ribbon"></span><div class="hoop">${pic}</div></div>`,
+    scene: `<div class="m-scene"><div class="frame">${pic}</div><span class="prop p1"></span><span class="prop p2"></span></div>`,
+    flatlay: `<div class="m-flat">${[0, 1, 2, 3].map(() => `<div class="hoop">${pic}</div>`).join("")}</div>`,
+    closeup: `<div class="m-close">${pic}</div>`,
+    included: `<div class="m-info"><b>What's included</b><span>2 PDF patterns</span><span>Colour + B/W charts</span><span>Full DMC key</span><span>Sizes for 9 fabrics</span></div>`,
+    sizes: `<div class="m-info"><b>Finished size</b><span>14 ct · 6.2 × 6.4 in</span><span>16 ct · 5.4 × 5.6 in</span><span>18 ct · 4.8 × 4.9 in</span></div>`,
+    preview: `<div class="m-prev">${pic}<i></i></div>`,
+    charts: `<div class="m-charts"><i class="c"></i><i class="s"></i></div>`,
+    wall: `<div class="m-wall"><div class="frame">${pic}</div></div>`,
+    order: `<div class="m-info"><b>How it works</b><span>1 · Buy</span><span>2 · Download PDF</span><span>3 · Stitch</span></div>`,
+    video: `<div class="m-close">${pic}<span class="play">▶</span></div>`,
+    grid: `<div class="m-grid">${Array.from({ length: 9 }, () => `<div>${pic}</div>`).join("")}</div>`,
+    other: `<div class="m-info"><b>${esc(label.split(/[(:]/)[0])}</b></div>`,
+  }[kind];
+  return inner;
+}
+function mockKind(label) {
+  const l = label.toLowerCase();
+  if (/tree|hanging/.test(l)) return "ornament";
+  if (/flat lay/.test(l)) return "flatlay";
+  if (/grid|side by side|every motif|sub-set|other quotes|series|other bookmark/.test(l)) return "grid";
+  if (/what's included|value graphic/.test(l)) return "included";
+  if (/size/.test(l)) return "sizes";
+  if (/chart styles/.test(l)) return "charts";
+  if (/preview/.test(l)) return "preview";
+  if (/oak frame|wall/.test(l)) return "wall";
+  if (/order works/.test(l)) return "order";
+  if (/video/.test(l)) return "video";
+  if (/close|lettering|name area|one motif|one bookmark/.test(l)) return "closeup";
+  if (/scene|in-use|framed|desk|nursery|book|hoop|banner|finished/.test(l)) return "scene";
+  return "other";
+}
+const TYPE_TO_BP = { "mini-set": "mini", single: "single", bundle: "bundle", bookmark: "bookmark", personalized: "personalized", quote: "quote" };
+
+/* ---------- View ---------- */
+$("view-system").innerHTML = `
+<div class="plan">
+<section>
+  <div class="eyebrow">Ratings across all ${imp.length} listings</div>
+  <h2>Old system vs new system</h2>
+  <p class="sub">Title, tag and description scores are worked out with the rules on this page, the same ones the new SEO brief follows. The photo score is my judgement and assumes you make the new hero photos.</p>
+  <div class="tbl"><table class="scorecard"><thead><tr><th>Part</th><th>Before</th><th>After</th><th>What was bad → what changed</th></tr></thead><tbody>
+    <tr><td><b>Title</b></td><td>${badge(AVG.title[0])}${bar(AVG.title[0])}</td><td>${badge(AVG.title[1])}${bar(AVG.title[1])}</td><td>Half the title was stitch counts, colour counts and "(Digital Download)". Most started with "Cross Stitch Pattern:" or "Digital…". <b>Now:</b> subject first, 4–5 search phrases, use and gift words.</td></tr>
+    <tr><td><b>Tags</b></td><td>${badge(AVG.tags[0])}${bar(AVG.tags[0])}</td><td>${badge(AVG.tags[1])}${bar(AVG.tags[1])}</td><td>Your most used tags (from eRank) brought thread, fabric and physical decor shoppers. Only 8 listings had "cross stitch pattern". <b>Now:</b> 13 slots: core, subject, format, style, use, aesthetic, gift, occasion, season, ease.</td></tr>
+    <tr><td><b>Description</b></td><td>${badge(AVG.desc[0])}${bar(AVG.desc[0])}</td><td>${badge(AVG.desc[1])}${bar(AVG.desc[1])}</td><td>Already strong (sizes, DMC list, PDFs). The opening rarely matched the title's search phrase. <b>Now:</b> a new 2–3 sentence opening with the main phrase, use and buyer. The rest is your text with line breaks restored.</td></tr>
+    <tr><td><b>Photos</b></td><td>${badge(4)}${bar(4)}</td><td>${badge(8)}${bar(8)}</td><td>Every hero was the same oak frame on a flat wall, so your listings all looked alike in search. <b>Now:</b> an in-use AI hero (ornament on a tree, styled scene, hoop flat lay) and the app's infographics in slots 3–6.</td></tr>
+  </tbody></table></div>
+</section>
+
+<section>
+  <div class="eyebrow">One listing, before and after</div>
+  <h2>See the full listing change</h2>
+  <div class="toolbar"><select id="sys-pick" aria-label="Pick a listing" style="flex:1 1 300px;min-width:0">${imp.map(l => `<option value="${l.listing_id}">${esc(l.imp.theme)} · ${esc(l.imp.title.slice(0, 80))}</option>`).join("")}</select></div>
+  <div id="sys-detail"></div>
+</section>
+
+<section>
+  <div class="eyebrow">The listing zip ("Export all" in the editor)</div>
+  <h2>What the zip contains: before → now</h2>
+  <div class="compare">
+    <div class="side before"><div class="side-h">Before</div>
+<pre class="tree">name-colour.pdf
+name-bw.pdf
+name-etsy-seo.txt          <em>old SEO rules</em>
+name-listing/
+  name-mockup-1-frame-photo.jpg     <em>hero = plain oak frame</em>
+  name-mockup-2-hoop-photo.jpg
+  name-mockup-3-flat-linen.jpg
+  name-mockup-4-cover-photo.jpg     <b>custom-portrait banner</b>
+  name-mockup-5-cover-made-from.jpg <b>custom-portrait banner</b>
+  name-mockup-6-cover-personalize.jpg <b>custom banner</b>
+  name-mockup-7-info-preview.jpg
+  name-mockup-8-info-sizes.jpg
+  name-mockup-9-info-included.jpg
+  name-mockup-10-info-chart-styles.jpg
+  name-mockup-11-info-order.jpg
+  name-square-preview.mp4</pre>
+      <ul class="checks"><li class="no"><b>✗</b><span>No AI hero in the zip. The AI photo was downloaded separately and was always the oak frame on a plain wall.</span></li><li class="no"><b>✗</b><span>3 custom-portrait banners on every standard pattern listing (they say "made from your photo").</span></li><li class="no"><b>✗</b><span>"What's included" was photo 9; buyers decide in the first 3.</span></li><li class="no"><b>✗</b><span>11 photos in picker order, not upload order.</span></li></ul>
+    </div>
+    <div class="side after"><div class="side-h">Now</div>
+<pre class="tree">name-colour.pdf
+name-bw.pdf
+name-preview.png           <i>stitched preview (transparent)</i>
+name-etsy-seo.txt          <em>new SEO rules</em>
+name-listing/
+  01-hero-ai-photo.jpg     <i>AI · in-use scene / ornament / bundle flat lay</i>
+  02-hoop-photo.jpg        <i>app · second angle</i>
+  03-info-included.jpg     <i>app · what you get</i>
+  04-info-sizes.jpg        <i>app · finished size by fabric</i>
+  05-info-preview.jpg      <i>app · pattern preview</i>
+  06-info-chart-styles.jpg <i>app · colour + symbol charts</i>
+  07-frame-photo.jpg       <i>app · clean oak frame</i>
+  08-info-order-download.jpg <i>app · how it works: instant download</i>
+                           <em>(bundles: 08-info-order-bundle, one zip)</em>
+  09-video.mp4             <i>app · stitch-in video</i></pre>
+      <ul class="checks"><li class="ok"><b>✓</b><span>Files numbered by Etsy slot: upload 01 → 09 in order.</span></li><li class="ok"><b>✓</b><span>PDFs: a design that fills its whole rectangle (20+ stitches across) gets a <strong>Circular hoop version</strong> page, second to last before the complete chart: the chart cut to a circle with a guide ring and a suggested hoop size, so buyers can stitch it round like the hoop mockup.</span></li><li class="ok"><b>✓</b><span>The stitched preview of each design (transparent PNG) sits at the top of the zip beside the PDFs. Bundles get one per design, numbered: <code>01-name-preview.png</code>.</span></li><li class="ok"><b>✓</b><span>The AI hero goes in as 01 when you made it in the AI photo panel for this chart. Otherwise the export tells you it's missing.</span></li><li class="ok"><b>✓</b><span>The AI photo panel now has a style picker that defaults to "Styled lifestyle scene". Also: tree ornament, hoop, frames.</span></li><li class="ok"><b>✓</b><span>"How your order works" now comes in 3 versions: <strong>instant download</strong> (single), <strong>one zip with every design</strong> (bundle) and <strong>custom</strong> (photo upload, 48 hours). Custom banners go in custom listings only.</span></li><li class="ok"><b>✓</b><span>Removed: the linen and flat close-up images.</span></li><li class="ok"><b>✓</b><span>Hoop: a design that fills its whole rectangle (like a photo portrait) is cut to a stitched circle that fills the hoop.</span></li><li class="ok"><b>✓</b><span>Hoop rim fixed: the fabric now meets the wood exactly all the way round. Before, it sat 5px low, leaving a strip of the photo's own fabric at the top and edges.</span></li><li class="ok"><b>✓</b><span>Bundles (several designs): the bundle flat-lay AI photo becomes 01, and each design gets its own numbered folder.</span></li></ul>
+    </div>
+  </div>
+
+  <h3>The zip follows the listing type</h3>
+  <p class="sub">In the editor, "Download everything" uses Single for one design and Bundle for several. Tick <strong>Custom listing</strong> for custom-from-photo orders. In the MCP, <code>export_listing</code> and <code>create_mockups</code> take <code>listingType</code>: single, bundle, custom, or auto.</p>
+  <div class="tbl"><table><thead><tr><th>Slot</th><th>Single</th><th>Bundle</th><th>Custom from photo</th></tr></thead><tbody>
+    <tr><td>01</td><td>AI hero: styled scene or tree ornament</td><td>AI bundle flat lay</td><td>Cover: photo to pattern</td></tr>
+    <tr><td>02</td><td>AI close-up detail (or the hoop mockup)</td><td>Hoop</td><td>Cover: made from your photo</td></tr>
+    <tr><td>03</td><td>What's included</td><td>What's included</td><td>Cover: personalize</td></tr>
+    <tr><td>04</td><td>Finished size</td><td>Finished size</td><td>Hoop</td></tr>
+    <tr><td>05</td><td>Pattern preview</td><td>Pattern preview</td><td>Oak frame</td></tr>
+    <tr><td>06</td><td>Two chart styles</td><td>Two chart styles</td><td>What's included</td></tr>
+    <tr><td>07</td><td>Oak frame</td><td>Oak frame</td><td>Finished size</td></tr>
+    <tr><td>08</td><td>How it works: instant download</td><td>How it works: one zip</td><td>Two chart styles</td></tr>
+    <tr><td>09</td><td>Video</td><td>Video</td><td>How it works: custom (photo, 48 h)</td></tr>
+    <tr><td>10</td><td></td><td></td><td>Video</td></tr>
+  </tbody></table></div>
+  <ul class="checks"><li class="ok"><b>✓</b><span>Custom listings never get the AI hero or the instant-download guide. Single and bundle listings never get the covers or the custom guide.</span></li><li class="ok"><b>✓</b><span>MCP: for a custom listing, pass the customer's photo as <code>artwork</code> and it appears on the covers.</span></li><li class="ok"><b>✓</b><span>MCP: <code>stitch_capabilities</code> now lists <code>mockupGroups</code> and <code>listingPhotoOrder</code>, so the agent can see each set.</span></li></ul>
+
+  <h3>The mockup picker, grouped by listing type</h3>
+  <div class="tbl"><table><thead><tr><th>Group</th><th>Images</th><th>Use on</th></tr></thead><tbody>
+    <tr><td><b>Mockups</b></td><td>Oak frame on a wall · Wooden hoop</td><td>Every listing</td></tr>
+    <tr><td><b>Infographics</b></td><td>What's included · Finished size · Pattern preview · Two chart styles</td><td>Every listing</td></tr>
+    <tr><td><b>Single listing</b></td><td>How your order works: instant download</td><td>One-pattern listings</td></tr>
+    <tr><td><b>Bundle listing</b></td><td>How your order works: bundle zip</td><td>Sets and bundles</td></tr>
+    <tr><td><b>Custom listing</b></td><td>Cover: photo to pattern · Cover: made from your photo · Cover: personalize · How your order works: custom</td><td>Custom-from-photo only</td></tr>
+    <tr><td><span class="chip red">removed</span></td><td>Flat on linen, flat close-ups</td><td>—</td></tr>
+  </tbody></table></div>
+
+  <h3>The real zip images</h3>
+  <p class="sub">Rendered by your app from the example pattern (<code>examples/christmas-goose.stitch.json</code>). This is what "Export all" puts in the zip for every listing. Slot 01 is an AI photo made on request, so it isn't rendered here.</p>
+  <div class="gallery big" id="zip-real"></div>
+  <h3>Per listing type, and the new hoop crop</h3>
+  <div class="gallery big" id="zip-extra"></div>
+  <ul class="checks">
+    <li class="part"><b>◐</b><span>03 "What's included": in this render the finished-size table is cut off on the right and bottom. Check the zip from the app; if it's cut there too, the graphic needs a layout fix.</span></li>
+    <li class="ok"><b>✓</b><span>04 sizes, 05 preview, 06 chart styles: clean, consistent shop look.</span></li>
+    <li class="part"><b>◐</b><span>02 hoop and 07 frame use the same plain background. That's fine low down in the stack, but neither works as the hero.</span></li>
+    <li class="ok"><b>✓</b><span>08 is now written for an instant download (single) or one zip (bundle), not for a custom order.</span></li>
+  </ul>
+
+  <h3>The analysis's photo plan vs the app now</h3>
+  <div class="tbl"><table><thead><tr><th>Slot</th><th>Analysis says</th><th>Before</th><th>Now</th><th>Status</th></tr></thead><tbody>
+    <tr><td>1</td><td>In-use hero: on a tree, in a book, styled shelf</td><td>Plain oak frame</td><td>AI styled scene / tree ornament / bundle flat lay</td><td><span class="chip green">done · you click Generate</span></td></tr>
+    <tr><td>2</td><td>Second lifestyle angle or stitch close-up</td><td>Hoop</td><td>Hoop (free). Optional: a second AI photo in another style to replace 02</td><td><span class="chip amber">good enough</span></td></tr>
+    <tr><td>3</td><td>"What you get" graphic</td><td>Photo 9</td><td>03 What's included</td><td><span class="chip green">done</span></td></tr>
+    <tr><td>4</td><td>Chart preview</td><td>Photo 7</td><td>05 Pattern preview, 06 chart styles</td><td><span class="chip green">done</span></td></tr>
+    <tr><td>5</td><td>Sets: grid of every motif with names</td><td>None</td><td>Bundle studio grid images (no names on each motif yet)</td><td><span class="chip red">to build</span></td></tr>
+    <tr><td>6</td><td>Size info</td><td>Photo 8</td><td>04 Finished size by fabric</td><td><span class="chip green">done</span></td></tr>
+    <tr><td>7</td><td>Key / legend page</td><td>Photo 10</td><td>06 Two chart styles</td><td><span class="chip green">done</span></td></tr>
+    <tr><td>8</td><td>"Works in Pattern Keeper" badge</td><td>None</td><td>Only after you test your PDFs</td><td><span class="chip red">your test first</span></td></tr>
+    <tr><td>9</td><td>Bundle cross-sell</td><td>None</td><td>Dropped (your choice)</td><td><span class="chip">not used</span></td></tr>
+    <tr><td>10</td><td>5–10 s stitch video</td><td>Video</td><td>09 video</td><td><span class="chip green">done</span></td></tr>
+  </tbody></table></div>
+
+  <h3>The first 3 images: which to use for each listing type</h3>
+  <div class="tbl"><table><thead><tr><th>Listing type</th><th>01 hero (AI)</th><th>02</th><th>03</th></tr></thead><tbody>
+    <tr><td>Single design</td><td>Styled lifestyle scene</td><td>AI close-up detail (or the hoop mockup)</td><td>What's included</td></tr>
+    <tr><td>Christmas / ornament / mini</td><td>Hoop ornament on a Christmas tree</td><td>Styled lifestyle scene (2nd AI photo)</td><td>What's included</td></tr>
+    <tr><td>Bundle / mini set (several designs)</td><td>Bundle flat lay (made automatically)</td><td>Bundle studio grid of all designs</td><td>What's included + count</td></tr>
+    <tr><td>Bookmark set</td><td>Styled lifestyle scene (ask for an open book in the title)</td><td>Grid of all bookmarks</td><td>What's included</td></tr>
+    <tr><td>Custom from photo</td><td>Keep your cover banners (cover-photo)</td><td>cover-made-from</td><td>cover-personalize</td></tr>
+  </tbody></table></div>
+  <p class="note">Check every AI photo against the chart (stitches, letters, colours) before uploading. If it doesn't match the PDF, generate again.</p>
+
+  <h3>Making a new listing, step by step</h3>
+  <ol>
+    <li><b>Design</b> the pattern in the editor (small and giftable: 15–45 stitches for minis, 60–100 for singles).</li>
+    <li><b>AI photos 01 + 02:</b> in the editor's AI photo panel (style from the table above, about 2 min each). Through the MCP, use <code>export_listing</code> with <code>aiPhoto: true</code> and the agent makes both. Check that they match the chart.</li>
+    <li><b>Export all</b> → one zip: PDFs, photos 01–09 and the SEO text. SEO is written with the new rules automatically.</li>
+    <li><b>Etsy:</b> upload 01 → 09 in order. Paste the title, description and 13 tags from <code>name-etsy-seo.txt</code>.</li>
+    <li>Fill the attributes (Holiday, Occasion), pick the section, and add the listing to its series bundle offer.</li>
+    <li><b>After 7 days:</b> under 20 views → new hero style and a reworked title.</li>
+  </ol>
+</section>
+
+<section>
+  <div class="eyebrow">AI photos 01 + 02</div>
+  <h2>Prompts for the first two images</h2>
+  <p>Photos 01 (hero) and 02 are AI photos. Two ways to make them:</p>
+  <div class="compare">
+    <div class="side"><div class="side-h">New listings: the MCP agent makes them</div>
+      <ul class="checks">
+        <li class="ok"><b>✓</b><span><code>export_listing</code> with <code>aiPhoto: true</code> gives the agent two image tasks: <strong>01 hero</strong> (styled in-use scene; pass <code>display: "ornament"</code> for Christmas designs) and <strong>02 close-up detail</strong> of the stitches.</span></li>
+        <li class="ok"><b>✓</b><span>The agent generates both with its own image tool, using the chart and a hoop or frame layout as reference images. Your OpenAI key is not used, and no text model plans the scene: the prompt tells the image model to read the theme from the chart.</span></li>
+        <li class="ok"><b>✓</b><span>The agent saves them with <code>save_generated_image</code> as <code>01-hero-ai-photo.jpg</code> and <code>02-detail-ai-photo.jpg</code>. The app's images then start at 03; the hoop mockup is skipped.</span></li>
+        <li class="ok"><b>✓</b><span>With <code>delivery: "prompts"</code> you get one text file with both prompts plus a zip of the reference images.</span></li>
+      </ul></div>
+    <div class="side"><div class="side-h">Current listings: you make them</div>
+      <ul class="checks">
+        <li class="ok"><b>✓</b><span>Every card in the Improved listings tab has <strong>Copy 01 prompt</strong> and <strong>Copy 02 prompt</strong>, already filled with that listing's subject and a scene for its theme.</span></li>
+        <li class="ok"><b>✓</b><span>Paste into ChatGPT, Gemini or any image tool and <strong>attach the listing's current first photo</strong>. It shows the design; the prompt tells the AI to copy only the stitched design.</span></li>
+        <li class="ok"><b>✓</b><span>Christmas singles: 01 = tree ornament, 02 = styled scene. Other singles: 01 = styled scene, 02 = close-up (flat Aida macro). Bundles: 01 = hoop flat lay, 02 = close-up.</span></li>
+        <li class="part"><b>◐</b><span>Always compare with the original: stitches, colours and letters must match. Generate again if not.</span></li>
+      </ul></div>
+  </div>
+  <h3>One prompt for every design</h3>
+  <p class="sub">Attach the zip's <code>name-preview.png</code> (or any clean image of the design) and paste this. Built from bestselling shops' hero photos: overhead flat lay, coloured Aida that suits the design, a hoop (often with a ribbon bow), frame or bare fabric, and a lush border of themed props. The AI picks all of these from the design itself. For photo 02, use the close-up prompt: flat Aida, angled macro, no hoop.</p>
+  <div class="row" style="margin:8px 0"><button id="uni-copy">Copy universal prompt</button><button id="uni-copy2">Copy close-up prompt (photo 02)</button></div>
+  <pre class="prompt" id="uni-text">${esc(UNIVERSAL_PROMPT)}</pre>
+  <details><summary>Close-up prompt (photo 02): fabric fills the whole image, angled macro, no hoop</summary><pre class="prompt">${esc(UNIVERSAL_CLOSEUP)}</pre></details>
+
+  <h3>General prompts, ready to copy</h3>
+  <div class="toolbar">
+    <label for="gp-subject" class="note">Subject</label><input type="search" id="gp-subject" value="Highland cow cross stitch" style="flex:1 1 220px;min-width:0" aria-label="Subject">
+    <select id="gp-theme" aria-label="Theme">${Object.keys(THEME_SCENES).map(t => `<option ${t === "animals" ? "selected" : ""}>${t}</option>`).join("")}<option value="">other</option></select>
+  </div>
+  <div class="prompts" id="gp-list"></div>
+  <h3>What the MCP agent receives (example: ${esc(DATA.agentPrompts?.title || "")})</h3>
+  <p class="note">The agent also gets reference images: a layout mockup and the exact stitch chart.</p>
+  <details><summary>01 hero: styled scene</summary><pre class="prompt">${esc(DATA.agentPrompts?.hero || "")}</pre></details>
+  <details><summary>01 hero: Christmas tree ornament</summary><pre class="prompt">${esc(DATA.agentPrompts?.ornament || "")}</pre></details>
+  <details><summary>02 close-up detail</summary><pre class="prompt">${esc(DATA.agentPrompts?.detail || "")}</pre></details>
+</section>
+
+<section>
+  <div class="eyebrow">How the app writes SEO now</div>
+  <h2>SEO generation instructions</h2>
+  <p>These are read straight from your app code (<code>lib/seo-prompt.ts</code>, <code>lib/seo.ts</code>) each time this page is built, so they're always what actually runs.</p>
+  <div class="flow">
+    <div><b>1. Input</b><span>Pattern PDF (single), design previews + PDF text (bundle) or current title + description (revamp)</span></div>
+    <div><b>2. Keyword library</b><span>${INS.keywords.length} eRank keywords + your saved ones, banned words removed</span></div>
+    <div><b>3. SEO brief</b><span>Title formula, 13 tag slots, description outline, listing-type rules</span></div>
+    <div><b>4. AI model</b><span>Writes title, description and 13 tags as JSON</span></div>
+    <div><b>5. Code guards</b><span>Remove banned tags, force "cross stitch pattern", max 1 pdf tag, ≤20 chars, clean title. Retry if under 13 tags.</span></div>
+  </div>
+  <h3>Rules the code always enforces</h3>
+  <ul>
+    <li>Tags: max 20 characters, multi-word, no duplicates, exactly 13 (one retry if fewer survive).</li>
+    <li>Tag 1 is always <code>cross stitch pattern</code>.</li>
+    <li>Dropped: any tag containing dmc, aida, floss, kit or supplies; any tag starting with digital, instant or printable; the ${INS.banned.length} banned tags below.</li>
+    <li>Only one tag may contain "pdf".</li>
+    <li>Titles: removes "(Digital Download)" and other bracketed format words, "140x140 stitches" and "18 DMC colours"; cuts to 140 characters at a comma.</li>
+  </ul>
+  <h3>Keyword library (${INS.keywords.length})</h3>
+  <div class="tags">${INS.keywords.map(k => `<span class="tag">${esc(k)}</span>`).join("")}</div>
+  <h3>Banned tags (${INS.banned.length})</h3>
+  <div class="tags">${INS.banned.map(k => `<span class="tag bad">${esc(k)}</span>`).join("")}</div>
+  <h3>Full instructions sent to the AI</h3>
+  <details open><summary>Main SEO brief (every listing)</summary><pre class="prompt">${esc(INS.brief)}</pre></details>
+  <details><summary>Extra rules for bundles</summary><pre class="prompt">${esc(INS.bundle)}</pre></details>
+  <details><summary>Extra rules for rewriting existing listings</summary><pre class="prompt">${esc(INS.revamp)}</pre></details>
+  <h3>The old brief, for comparison</h3>
+  <ul>
+    <li>Generic examples from other products ("minimalist jewelry", "linen tote bag", "hand forged brass"), nothing about cross stitch.</li>
+    <li>Asked for 2 "Material / Technique" tags, which is where dmc floss and aida fabric came from.</li>
+    <li>Gave no title formula against stitch counts or "(Digital Download)", and no banned list.</li>
+    <li>Old keyword seeds included: ${INS.oldKeywords.filter(k => isBanned(k) || /kit|decor$/.test(k)).map(esc).join(", ")}.</li>
+  </ul>
+  <details><summary>Old brief text</summary><pre class="prompt">${esc(INS.oldBrief)}</pre></details>
+</section>
+</div>`;
+
+function renderSystem(id) {
+  const l = listings.find(x => x.listing_id === id), m = l.imp;
+  const tO = titleChecks(l.title), tN = titleChecks(m.title), gO = tagChecks(OLD_TAGS), gN = tagChecks(m.tags), dO = descChecks(l.description, l.title), dN = descChecks(m.description, m.title);
+  const cut = s => s.length > 55 ? esc(s.slice(0, 55)) + "…" : esc(s);
+  const intro = m.description.split("\n\n")[0], rest = m.description.slice(intro.length);
+  const bp = BLUEPRINTS.find(b => b.id === TYPE_TO_BP[m.listingType]) || BLUEPRINTS.find(b => b.id === "single");
+  const img = l.image_urls?.[0];
+  $("sys-detail").innerHTML = `
+  <h3>In Etsy search: what shoppers see</h3>
+  <p class="sub">Search results show roughly the first 55 characters. That part has to say what it is and why to click.</p>
+  <div class="compare">
+    <div class="side before"><div class="side-h">Before</div><div class="serp">${img ? `<img alt="" src="${esc(img)}">` : `<div class="thumb-fallback">old hero</div>`}<div><div class="serp-t">${cut(l.title)}</div><div class="serp-p">$${esc(l.price)} · Digital download</div></div></div></div>
+    <div class="side after"><div class="side-h">After</div><div class="serp"><div class="serp-mock">${mock(mockKind(bp.photos[0][0]), img, bp.photos[0][0])}</div><div><div class="serp-t">${cut(m.title)}</div><div class="serp-p">$${esc(l.price)} · Digital download</div></div></div></div>
+  </div>
+
+  <h3>Title ${badge(score(tO))} → ${badge(score(tN))}</h3>
+  <div class="compare">
+    <div class="side before"><div class="side-h">Before · ${l.title.length}/140</div><div class="big">${esc(l.title).replace(JUNK, s => `<mark class="junk">${s}</mark>`)}</div>${checklist(tO)}</div>
+    <div class="side after"><div class="side-h">After · ${m.title.length}/140 <button data-copy-sys="${esc(m.title)}">Copy</button></div><div class="big">${esc(m.title).split(", ").map((p, i) => `<span class="phrase">${p}</span>`).join(", ")}</div>${checklist(tN)}</div>
+  </div>
+
+  <h3>Tags ${badge(score(gO))} → ${badge(score(gN))}</h3>
+  <div class="compare">
+    <div class="side before"><div class="side-h">Before · your shop's most used tags (eRank)</div><p class="note">Etsy hides tags on public pages, so this is the set your listings used most, not this listing's exact tags.</p>
+      <div class="tagrows">${OLD_TAGS.map(t => `<div class="${isBanned(t) ? "bad" : ""}"><span class="tag">${esc(t)}</span><small>${esc(OLD_TAG_WHY[t])}</small></div>`).join("")}</div>${checklist(gO)}</div>
+    <div class="side after"><div class="side-h">After · 13/13 <button data-copy-sys="${esc(m.tags.join(", "))}">Copy all</button></div><p class="note">Each tag fills a slot from the 13-slot template.</p>
+      <div class="tagrows">${m.tags.map(t => `<div><span class="tag">${esc(t)}<i>${t.length}</i></span><small class="slot">${tagSlot(t)}</small></div>`).join("")}</div>${checklist(gN)}</div>
+  </div>
+
+  <h3>Description ${badge(score(dO))} → ${badge(score(dN))}</h3>
+  <p class="sub">The highlighted opening is new. Everything after it is your original text with paragraphs and bullets restored. The export had lost the line breaks.</p>
+  <div class="compare">
+    <div class="side before"><div class="side-h">Before (as exported)</div><div class="desc">${esc(l.description)}</div>${checklist(dO)}</div>
+    <div class="side after"><div class="side-h">After <button data-copy-sys="${esc(m.description)}">Copy</button></div><div class="desc"><mark class="new">${esc(intro)}</mark>${esc(rest)}</div>${checklist(dN)}</div>
+  </div>
+
+  <h3>Photos ${badge(4)} → ${badge(8)}</h3>
+  <p class="sub">Before: your current photos on Etsy. After: the planned 10-slot stack for a <b>${esc(bp.label)}</b> listing. The tiles are layout sketches built from your own image, not real AI photos. Make the real ones in the app.</p>
+  <div class="side-h plain">Before · ${l.image_urls?.length || 0} photos now</div>
+  <div class="gallery">${(l.image_urls || []).map((u, i) => `<figure><div class="tile">${`<img alt="" src="${esc(u.replace("il_fullxfull", "il_340x270"))}">`}</div><figcaption>${i + 1}${i === 0 ? " · hero, shown in search" : ""}</figcaption></figure>`).join("")}</div>
+  <div class="side-h plain">After · planned stack</div>
+  <div class="gallery">${bp.photos.map((p, i) => `<figure><div class="tile">${mock(mockKind(p[0]), img?.replace("il_fullxfull", "il_340x270"), p[0])}</div><figcaption>${i + 1} · ${esc(p[0])} <span class="src ${p[1]}">${({ ai: "AI", app: "App", vid: "Video", you: "You" })[p[1]]}</span></figcaption></figure>`).join("")}</div>`;
+}
+$("view-system").addEventListener("change", e => { if (e.target.id === "sys-pick") renderSystem(e.target.value) });
+$("view-system").addEventListener("click", e => { const b = e.target.closest("button[data-copy-sys]"); if (b) copy(b, b.dataset.copySys) });
+renderSystem(imp[0].listing_id);
+function renderGeneral() {
+  const subject = $("gp-subject").value.trim() || "your design", theme = $("gp-theme").value;
+  const list = [["01 hero: styled scene (any single design)", promptHero(subject, theme)], ["01 hero: Christmas tree ornament", promptOrnament(subject)], ["01 hero: bundle flat lay (attach the grid of all designs)", promptBundle(subject, 0)], ["02: close-up detail (every listing)", promptDetail(subject)]];
+  $("gp-list").innerHTML = list.map(([label, text], k) => `<details ${k === 0 ? "open" : ""}><summary>${esc(label)}</summary><div class="row" style="margin:8px 0"><button data-gp="${k}">Copy prompt</button></div><pre class="prompt">${esc(text)}</pre></details>`).join("");
+  $("gp-list").onclick = e => { const b = e.target.closest("button[data-gp]"); if (b) copy(b, list[+b.dataset.gp][1]) };
+}
+$("view-system").addEventListener("input", e => { if (e.target.id === "gp-subject" || e.target.id === "gp-theme") renderGeneral() });
+renderGeneral();
+$("uni-copy").onclick = e => copy(e.currentTarget, UNIVERSAL_PROMPT);
+$("uni-copy2").onclick = e => copy(e.currentTarget, UNIVERSAL_CLOSEUP);
+{
+  const real = DATA.samples || [], slot = n => real.find(x => x.name.startsWith(String(n).padStart(2, "0")));
+  const LABEL = { 1: ["Hero: AI in-use photo", "ai"], 2: ["Second angle: hoop", "app"], 3: ["What's included", "app"], 4: ["Finished size by fabric", "app"], 5: ["Pattern preview", "app"], 6: ["Two chart styles", "app"], 7: ["Clean oak frame", "app"], 8: ["How your order works: instant download", "app"], 9: ["Stitch-in video", "vid"] };
+  const ph = text => `<div class="ph">${text}</div>`;
+  const tile = n => { const r = slot(n); return r ? `<img alt="" src="${r.src}">` : n === 1 ? ph("AI photo<br><small>made in the AI photo panel<br>(styled scene / tree ornament)</small>") : ph("▶ Video<br><small>5–10 s stitch-in</small>") };
+  const extra = [["x-bundle-info-order-bundle", "Bundle listing: how your order works (one zip)"], ["x-custom-info-order", "Custom listing: how your order works (photo, 48 h)"], ["x-hoop-photo-portrait", "Hoop: full-rectangle design cut to a circle"]];
+  $("zip-extra").innerHTML = extra.map(([name, label]) => { const r = real.find(x => x.name.startsWith(name)); return r ? `<figure><div class="tile"><img alt="" src="${r.src}"></div><figcaption>${label}</figcaption></figure>` : "" }).join("");
+  $("zip-real").innerHTML = Array.from({ length: 9 }, (_, i) => i + 1).map(n => `<figure><div class="tile">${tile(n)}</div><figcaption><b>${String(n).padStart(2, "0")}</b> · ${LABEL[n][0]} <span class="src ${LABEL[n][1]}">${({ ai: "AI", app: "App", vid: "Video", you: "You" })[LABEL[n][1]]}</span></figcaption></figure>`).join("");
+}
+
+stats(); renderImproved(); renderPasted(); renderCurrent(); route();
+</script>
+

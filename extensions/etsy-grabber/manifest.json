@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "SoraStitch Etsy Grabber",
+  "version": "1.5.0",
+  "description": "Copy or download the full-size images, video, title, description, price and related searches of an Etsy listing, batch-download listings as zips, or export a whole shop to Excel.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Grab this Etsy listing"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "downloads",
+    "clipboardWrite"
+  ],
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "host_permissions": [
+    "https://*.etsy.com/*",
+    "https://i.etsystatic.com/*"
+  ]
+}

@@ -1,0 +1,34 @@
+<!-- @dsCard group="Navigation" height=200 subtitle="quiet text links + sort dropdown" -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+    body {
+        margin: 0;
+        background: var(--page);
+    }
+
+    .wrap {
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        align-items: flex-start;
+    }
+</style>
+<div class="if-root wrap" style="width:100%">
+    <nav aria-label="Main" class="if-topnav" style="width:100%;justify-content:flex-end"><a href="#"
+            class="if-topnav__link">Websites</a><a href="#" class="if-topnav__link" aria-current="page">Feed</a><a
+            href="#" class="if-topnav__link">Launch videos</a><a href="#" class="if-topnav__link">Tools</a><a href="#"
+            class="if-topnav__link">Favourites</a><button type="button" class="if-topnav__link">Search</button>
+        <div class="if-sort"><button type="button" class="if-sort__btn" aria-haspopup="menu"
+                aria-expanded="true">Latest</button>
+            <div role="menu" class="if-menu"><button type="button" role="menuitemradio" aria-checked="true"
+                    class="if-menu__item">Latest<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24"
+                        fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="M20 6 9 17l-5-5" />
+                    </svg></button><button type="button" role="menuitemradio" aria-checked="false"
+                    class="if-menu__item">Popular</button></div>
+        </div>
+    </nav>
+</div>

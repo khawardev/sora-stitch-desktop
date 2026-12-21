@@ -1,0 +1,41 @@
+# Packages electron/ (the window, menus, updater) as the app, and the Next.js standalone server beside it in
+# Resources/server (scripts/stage-server.mjs prepares it, scripts/after-pack.cjs copies it). Releases go to GitHub (.github/workflows/release.yml).
+appId: app.sorastitch.desktop
+productName: SoraStitch
+directories:
+  app: electron
+  output: release
+# electron/ needs no packages; without this the builder packs the whole repo's node_modules into app.asar.
+files:
+  - "**/*"
+  - "!**/node_modules/**"
+npmRebuild: false
+# The Next.js server goes into Resources/server (scripts/after-pack.cjs).
+afterPack: scripts/after-pack.cjs
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+publish:
+  - provider: github
+    owner: khawardev
+    repo: sora-stitch-desktop
+    releaseType: release
+mac:
+  target: [dmg, zip]
+  artifactName: ${productName}-${version}-${arch}-mac.${ext}
+  icon: electron/icon.png
+  category: public.app-category.graphics-design
+  # Unsigned (ad-hoc): no Apple Developer account yet. First open: right-click → Open.
+  identity: "-"
+  hardenedRuntime: false
+dmg:
+  title: SoraStitch
+win:
+  target: [nsis]
+  icon: electron/icon.png
+nsis:
+  artifactName: SoraStitch-Setup-${version}.${ext}
+  shortcutName: SoraStitch

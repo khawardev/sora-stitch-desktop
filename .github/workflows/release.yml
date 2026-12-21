@@ -1,0 +1,80 @@
+# Builds the Mac and Windows apps on real machines and publishes them as a GitHub Release (same scheme as Loop).
+# Trigger: every push to main. If the pushed commit isn't tagged, CI tags it with the next patch version; the build
+# writes that version into electron/package.json. Installed apps see the release and offer to update (electron/main.js).
+name: Release
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+# One release at a time; extra pushes while one is building queue up (GitHub keeps only the newest).
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  # Create the release once up front as a draft (apps can't see drafts), so parallel builds don't race to create it.
+  create-release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: version
+        run: |
+          tag=$(git tag --points-at HEAD 'v*' | head -1)
+          if [ -z "$tag" ]; then
+            last=$(git tag -l 'v*' --sort=-v:refname | head -1)
+            tag=v$(node -p "const [a,b,c]=('${last:-v0.1.0}'.slice(1)).split('.').map(Number); [a,b,c+1].join('.')")
+            git tag "$tag"
+            git push origin "$tag"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      - run: git log --pretty='- %s' $(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || git rev-list --max-parents=0 HEAD)..$TAG | grep -v -i 'co-authored-by' > notes.md; cat notes.md
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+      - run: gh release create "$TAG" --title "SoraStitch ${TAG#v}" --notes-file notes.md --draft
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  build:
+    needs: create-release
+    strategy:
+      matrix:
+        include:
+          # Apple Silicon only: sharp and @napi-rs/canvas are native, so each architecture needs its own build.
+          - os: macos-latest
+            args: --mac --arm64
+          - os: windows-latest
+            args: --win --x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.create-release.outputs.tag }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm version ${{ needs.create-release.outputs.version }} --no-git-tag-version --allow-same-version
+        working-directory: electron
+      - run: npm run build
+      - run: node scripts/stage-server.mjs
+      - run: npx electron-builder ${{ matrix.args }} --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Mac signing + notarization (optional, once there's an Apple Developer account):
+          # CSC_LINK, CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+  # Go public only after every installer is uploaded, so apps never see a half-uploaded release.
+  publish:
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        env:
+          TAG: ${{ needs.create-release.outputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

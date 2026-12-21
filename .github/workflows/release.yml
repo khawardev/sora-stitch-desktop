@@ -33,7 +33,11 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
-      - run: git log --pretty='- %s' $(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || git rev-list --max-parents=0 HEAD)..$TAG | grep -v -i 'co-authored-by' > notes.md; cat notes.md
+      # Notes = commit subjects since the previous tag (all history on the first release).
+      - run: |
+          prev=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
+          git log --pretty='- %s' "${prev:+$prev..}$TAG" | { grep -v -i 'co-authored-by' || true; } > notes.md
+          cat notes.md
         env:
           TAG: ${{ steps.version.outputs.tag }}
       - run: gh release create "$TAG" --title "SoraStitch ${TAG#v}" --notes-file notes.md --draft

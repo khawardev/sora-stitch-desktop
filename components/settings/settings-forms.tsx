@@ -68,12 +68,12 @@ export function BrandingForm({ shopName, shopUrl }: { shopName: string; shopUrl:
 }
 
 // The person's own AI keys, kept on this computer; every AI tool uses them. Blank fields keep the saved key.
-export function KeysForm({ hasOpenai, hasGemini }: { hasOpenai: boolean; hasGemini: boolean }) {
+export function KeysForm({ hasOpenai, hasGemini, hasUpdates }: { hasOpenai: boolean; hasGemini: boolean; hasUpdates: boolean }) {
   const router = useRouter(), { pending, status, run } = useAction();
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget, data = new FormData(form), fields: Record<string, string> = {};
-    for (const k of ["openaiKey", "geminiKey"]) { const v = String(data.get(k) ?? "").trim(); if (v) fields[k] = v; }
+    for (const k of ["openaiKey", "geminiKey", "githubToken"]) { const v = String(data.get(k) ?? "").trim(); if (v) fields[k] = v; }
     if (Object.keys(fields).length && await run(() => saveAccount(fields), "Keys saved. AI tools use them now.")) { form.reset(); router.refresh(); }
   }
   return (
@@ -82,6 +82,7 @@ export function KeysForm({ hasOpenai, hasGemini }: { hasOpenai: boolean; hasGemi
         <StatusAlert status={status} />
         <Field id="openaiKey" label="OpenAI API key" hint={hasOpenai ? "Saved. Enter a new one to replace it." : "Needed for artwork, ideas, SEO and listing photos."}><Input id="openaiKey" name="openaiKey" type="password" autoComplete="off" placeholder="sk-…" /></Field>
         <Field id="geminiKey" label="Gemini API key" hint={hasGemini ? "Saved. Enter a new one to replace it." : "Optional: used when OpenAI fails."}><Input id="geminiKey" name="geminiKey" type="password" autoComplete="off" /></Field>
+        <Field id="githubToken" label="Updates token" hint={hasUpdates ? "Saved. Enter a new one to replace it." : "GitHub read-only token, so the app can download its updates."}><Input id="githubToken" name="githubToken" type="password" autoComplete="off" placeholder="github_pat_…" /></Field>
         <Actions><Button type="submit" disabled={pending}><Spinner show={pending} />Save keys</Button></Actions>
       </form>
     </Frame>

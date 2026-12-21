@@ -13,7 +13,7 @@ export default async function SettingsPage() {
       <PageBody>
             <ProfileForm name={user.name} />
             <BrandingForm shopName={user.shopName ?? ""} shopUrl={user.shopUrl ?? ""} />
-            <KeysForm hasOpenai={Boolean(settings.openaiKey || process.env.OPENAI_API_KEY)} hasGemini={Boolean(settings.geminiKey || process.env.GEMINI_API_KEY)} />
+            <KeysForm hasOpenai={Boolean(settings.openaiKey || process.env.OPENAI_API_KEY)} hasGemini={Boolean(settings.geminiKey || process.env.GEMINI_API_KEY)} hasUpdates={Boolean(settings.githubToken)} />
       </PageBody>
       </>
   );

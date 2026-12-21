@@ -1,7 +1,7 @@
 import { dataPath, readJson, writeJson } from "./local-data";
 
 // Desktop app: one person, no sign-in. Their profile, shop branding and AI keys sit in <data folder>/settings.json.
-export type Settings = { name?: string; shopName?: string; shopUrl?: string; shops?: string; openaiKey?: string; geminiKey?: string };
+export type Settings = { name?: string; shopName?: string; shopUrl?: string; shops?: string; openaiKey?: string; geminiKey?: string; githubToken?: string };
 const FILE = () => dataPath("settings.json");
 export const readSettings = () => readJson<Settings>(FILE(), {});
 

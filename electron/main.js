@@ -157,8 +157,11 @@ ipcMain.on('theme', (e, mode) => { if (trusted(e) && ['system', 'light', 'dark']
 // from the repo's feed (version, date, notes) and installs the newest one on click: Mac swaps SoraStitch.app in place
 // (the app is unsigned, so Squirrel.Mac would refuse it); Windows runs the new NSIS installer silently. Only the app is
 // replaced: patterns, templates and settings live in the user-data folder, which updates never touch.
-// The repo must be public: the app reads its feed and downloads without a GitHub login.
+// The repo is private: the GitHub API is called with the read-only token saved in Settings ("Updates token").
 const REPO = 'khawardev/sora-stitch-desktop';
+const API = `https://api.github.com/repos/${REPO}`;
+const ghToken = () => { try { return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'data', 'settings.json'), 'utf8')).githubToken || ''; } catch { return ''; } };
+const ghHeaders = (accept = 'application/vnd.github+json') => ({ Accept: accept, 'X-GitHub-Api-Version': '2022-11-28', ...(ghToken() ? { Authorization: `Bearer ${ghToken()}` } : {}) });
 const verCmp = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
 const upd = { state: 'idle', current: app.getVersion(), latest: null, releases: [], progress: 0, error: '', justUpdated: null, packaged: app.isPackaged };
 const setUpd = patch => { Object.assign(upd, patch); if (win && !win.isDestroyed()) win.webContents.send('update', upd); };
@@ -171,28 +174,18 @@ function noteVersion() {
   if (last !== upd.current) fs.writeFileSync(f, JSON.stringify({ version: upd.current }));
 }
 
-// Feed entries → {version, date, notes}; notes come back as the Markdown-ish text the Updates page renders.
-const unesc = t => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
-function parseFeed(xml) {
-  return [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(([, e]) => {
-    const tag = e.match(/releases\/tag\/([^"]+)"/)?.[1] || '';
-    const html = unesc(e.match(/<content[^>]*>([\s\S]*?)<\/content>/)?.[1] || '');
-    const notes = unesc(html
-      .replace(/<h\d[^>]*>([\s\S]*?)<\/h\d>/g, '\n### $1\n').replace(/<li[^>]*>([\s\S]*?)<\/li>/g, '\n- $1')
-      .replace(/<(strong|b)>([\s\S]*?)<\/\1>/g, '**$2**').replace(/<\/p>|<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, ''))
-      .split('\n').map(l => l.trim()).filter(l => l && !/^co-authored-by:/i.test(l)).join('\n');
-    return { version: decodeURIComponent(tag).replace(/^v/, ''), date: e.match(/<updated>([^<]+)/)?.[1], notes };
-  }).filter(x => /^\d+\.\d+\.\d+$/.test(x.version));
-}
-
 async function checkUpdates() {
   if (['checking', 'downloading', 'installing'].includes(upd.state)) return;
   setUpd({ state: 'checking', error: '' });
   try {
-    // The releases.atom feed, not the REST API: the API allows 60 calls an hour per IP.
-    const r = await net.fetch(`https://github.com/${REPO}/releases.atom`, { cache: 'no-store' });
+    const r = await net.fetch(`${API}/releases?per_page=30`, { cache: 'no-store', headers: ghHeaders() });
+    if ([401, 403, 404].includes(r.status)) return setUpd({ state: 'error', error: ghToken() ? 'Your updates token doesn’t work (expired or wrong). Paste a new one in Settings → AI keys.' : 'Add your updates token in Settings → AI keys to get updates.' });
     if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
-    const releases = parseFeed(await r.text()).sort((a, b) => verCmp(b.version, a.version));
+    const releases = (await r.json()).filter(x => !x.draft).map(x => ({
+      version: x.tag_name.replace(/^v/, ''), date: x.published_at,
+      notes: (x.body || '').split('\n').map(l => l.trim()).filter(l => l && !/^co-authored-by:/i.test(l)).join('\n'),
+      assets: x.assets.map(a => ({ id: a.id, name: a.name })),
+    })).filter(x => /^\d+\.\d+\.\d+$/.test(x.version)).sort((a, b) => verCmp(b.version, a.version));
     const latest = releases[0] || null;
     setUpd({ releases, latest, state: app.isPackaged && latest && verCmp(latest.version, upd.current) > 0 ? 'available' : 'uptodate' });
   } catch (err) {
@@ -221,12 +214,12 @@ function setupUpdates() {
 function openUpdates() { go('/updates'); checkUpdates(); }
 
 // Downloads to a file, resuming after Wi-Fi blips, with progress on the Dock / taskbar icon.
-async function download(url, file) {
+async function download(getUrl, file) {
   const out = fs.createWriteStream(file);
   let got = 0, total = 0;
   for (let tries = 1; ; tries++) {
     try {
-      const r = await net.fetch(url, got ? { headers: { Range: `bytes=${got}-` } } : {});
+      const r = await net.fetch(await getUrl(), got ? { headers: { Range: `bytes=${got}-` } } : {});
       if (!r.ok) throw new Error(`download failed (${r.status})`);
       if (got && r.status !== 206) throw new Error('download couldn’t resume');
       if (!got) total = +r.headers.get('content-length') || 0;
@@ -245,19 +238,31 @@ async function download(url, file) {
   win?.setProgressBar(-1);
 }
 
+// Release asset → short-lived signed download URL. Redirect handled by hand so the token never goes to the storage host.
+async function assetUrl(version, name) {
+  const asset = upd.releases.find(r => r.version === version)?.assets.find(a => a.name === name);
+  if (!asset) throw new Error(`${name} is missing from the release`);
+  const r = await fetch(`${API}/releases/assets/${asset.id}`, { headers: ghHeaders('application/octet-stream'), redirect: 'manual' });
+  const loc = r.headers.get('location');
+  if (!loc) throw new Error(`GitHub answered ${r.status}`);
+  return loc;
+}
+
 async function installMac(version) {
   const appPath = path.resolve(process.execPath, '../../..'); // …/SoraStitch.app
-  const base = `https://github.com/${REPO}/releases/download/v${version}/SoraStitch-${version}-${process.arch}-mac`;
+  const base = `SoraStitch-${version}-${process.arch}-mac`;
   let writable = !appPath.startsWith('/Volumes/') && !appPath.includes('AppTranslocation');
   try { fs.accessSync(path.dirname(appPath), fs.constants.W_OK); } catch { writable = false; }
   if (!writable) {
     // Running from the DMG or a read-only folder: hand over the new DMG to drag into Applications.
-    shell.openExternal(`${base}.dmg`);
-    throw new Error('SoraStitch isn’t in your Applications folder, so it can’t replace itself. The new version is downloading in your browser: open it and drag SoraStitch to Applications');
+    const dmg = path.join(app.getPath('downloads'), `${base}.dmg`);
+    await download(() => assetUrl(version, `${base}.dmg`), dmg);
+    shell.openPath(dmg);
+    throw new Error('SoraStitch isn’t in your Applications folder, so it can’t replace itself. The new version is in Downloads: drag SoraStitch to Applications');
   }
   const tmp = fs.mkdtempSync(path.join(app.getPath('temp'), 'sorastitch-update-'));
   const zip = path.join(tmp, 'SoraStitch.zip');
-  await download(`${base}.zip`, zip);
+  await download(() => assetUrl(version, `${base}.zip`), zip);
   const { execFileSync, spawn } = require('child_process');
   execFileSync('/usr/bin/ditto', ['-x', '-k', zip, tmp]);
   const fresh = path.join(tmp, 'SoraStitch.app');
@@ -277,7 +282,7 @@ open ${q(appPath)}; rm -rf ${q(tmp)}`;
 
 async function installWin(version) {
   const exe = path.join(fs.mkdtempSync(path.join(app.getPath('temp'), 'sorastitch-update-')), `SoraStitch-Setup-${version}.exe`);
-  await download(`https://github.com/${REPO}/releases/download/v${version}/SoraStitch-Setup-${version}.exe`, exe);
+  await download(() => assetUrl(version, `SoraStitch-Setup-${version}.exe`), exe);
   setUpd({ state: 'installing' });
   // The same switches electron-updater passes: silent install over this one, then start the new version.
   require('child_process').spawn(exe, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref();

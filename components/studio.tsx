@@ -1,12 +1,14 @@
 "use client";
 import { Alert } from "@/components/ui/status-alert";
 import { Disclosure } from "@/components/ui/disclosure";
-import { ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } from "@/components/ui/tool-layout";
+import { CanvasToolbar, ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } from "@/components/ui/tool-layout";
+import { SideHandles, sideColumns, sideProps, useSidePanels } from "@/components/ui/side-panels";
+import { cn, choice } from "@/lib/utils";
 import { useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
 import Image from "next/image";
 import { getBrowserArtwork, saveBrowserArtwork, deleteBrowserArtwork } from "@/lib/artwork-browser";
-import { Maximize, Minimize, SquareDashedMousePointer, Eraser, Pipette, Redo2, FolderOpen, FileJson, Hand, LockOpen, Ban } from "lucide-react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, TextFont, Close as X, Download, Edit as Pencil, Layers, Lock, Palette, Picture as ImagePlus, MagicWand, Plus, Refresh as RotateCcw, Spinner as LoaderCircle, Trash as Trash2, Undo as Undo2, Video } from "@/components/ui/icons";
+import { Maximize, Minimize, SelectArea as SquareDashedMousePointer, Eraser, Pipette, Redo as Redo2, FolderOpen, FileCode as FileJson, Hand, LockOpen, Ban } from "@/components/ui/icons";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, TextFont, Close as X, Download, Pencil, Layers, Lock, Palette, ImageAdd as ImagePlus, MagicWand, Plus, Refresh as RotateCcw, Spinner as LoaderCircle, Trash as Trash2, Undo as Undo2, Video } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { PENDING_PATTERN_KEY, SaveToAccount, readCloudId, writeCloudId } from "@/components/save-to-account";
 import { NativeSelect as Select } from "@/components/ui/native-select";
@@ -21,7 +23,6 @@ import { PdfOptions } from "./pdf-options";
 import { StitchCanvas, type Tool } from "./stitch-canvas";
 import { ThreadPicker } from "./thread-picker";
 import { BackstitchPanel } from "./backstitch-panel";
-import { QualityPanel } from "./quality-panel";
 import { traceBackstitch } from "@/lib/backstitch";
 import { symbolText } from "@/lib/pdf-symbols";
 import { ConversionCancelled, convertAsync } from "@/lib/convert-async";
@@ -214,6 +215,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
   const pixelsRef = useRef<PixelBuffer | null>(null);
   const [ready, setReady] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const panels = useSidePanels("sora:panels:studio");
   const [converting, setConverting] = useState(false);
   useEffect(() => {
     if (!expanded) return;
@@ -1291,7 +1293,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
         Skip to stitch editor
       </a>
       {embed && !expanded ? (
-        <header ref={headerRef} className="flex items-center justify-between gap-4 px-6 py-3">
+        <header ref={headerRef} data-drag data-traffic className="flex items-center justify-between gap-4 px-6 py-3">
           <div className="min-w-0"><strong>Edit pattern</strong><span className="text-base text-muted-foreground"> · changes go into your KDP book when you press Done</span></div>
           <div className="flex gap-2">
             <Button variant="outline" onClick={embed.onCancel}>Cancel</Button>
@@ -1299,8 +1301,8 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
           </div>
         </header>
       ) : null}
-      <ToolLayout columns={expanded ? "one" : "three"} fill className="flex-1">
-        <ToolSidebar aria-label="Artwork and pattern settings" hidden={expanded}>
+      <ToolLayout columns={expanded ? "one" : "three"} fill className={cn("flex-1", !expanded && sideColumns(panels))}>
+        <ToolSidebar aria-label="Artwork and pattern settings" hidden={expanded} {...sideProps(panels, "left")}>
           <ToolPanel title="Pattern name" meta={<><Button variant="ghost" size="sm" onClick={() => void fixTitle()} disabled={!pattern || titleBusy || Boolean(processing)} title="Short SEO name plus frame size for the PDFs, e.g. Blue Hair Boy - 5x7">
                 {titleBusy ? <LoaderCircle size={14} className="animate-spin" /> : <MagicWand size={14} />} SEO title
               </Button><Button variant="ghost" size="sm" onClick={resetAll} disabled={Boolean(processing) || listing.length > 0} title={listing.length ? "Reset is for single patterns, not listings" : "Reset all settings and remove the image"}>
@@ -1720,12 +1722,13 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
           </div>
         </ToolSidebar>
         <ToolWorkspace canvas id="pattern-workspace" aria-label="Pattern workspace" className="max-lg:order-first">
+          {expanded ? null : <SideHandles panels={panels} />}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {error ? (
               <Alert variant="error" onDismiss={() => setError("")}>{error}</Alert>
             ) : null}
             <div className="relative flex min-h-0 flex-1 flex-col" aria-busy={Boolean(processing)}>
-              <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 rounded-t-panel bg-tray px-2 py-1.5 sm:flex-nowrap" inert={Boolean(processing)}>
+              <CanvasToolbar className="justify-between gap-2 sm:flex-nowrap" inert={Boolean(processing)}>
                 <div className="flex min-w-0 items-center gap-1" aria-label="Editing tools">
                   {TOOLS.map(t => (
                     <Button
@@ -1772,8 +1775,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
                 <Button variant="ghost" size="sm" className="ml-auto shrink-0" aria-pressed={expanded} onClick={() => setExpanded(value => !value)}>
                   {expanded ? <Minimize /> : <Maximize />}{expanded ? "Exit full view" : "Expand canvas"}
                 </Button>
-
-              </div>
+              </CanvasToolbar>
               {pattern && tool === "text" ? (
                 <TextToolPanel value={textTool} onChange={setTextTool} placed={Boolean(floating?.overlay)} onPlaceAgain={() => setTextPlacement(n => n + 1)} onResizeDesign={resizeDesign}
                   colorHex={chartHex(pattern.palette[Math.min(activeColor, pattern.palette.length - 1)])} disabled={Boolean(processing)} />
@@ -1835,7 +1837,79 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
             </div>
           </div>
         </ToolWorkspace>
-        <ToolSidebar aria-label="Pattern details, display and exports" hidden={expanded}>
+        <ToolSidebar aria-label="Pattern details, display and exports" hidden={expanded} {...sideProps(panels, "right")}>
+          <ToolPanel title="Canvas view">
+                <Tabs id="canvas-mode" panels={false} value={mode} onValueChange={setMode} items={(["stitches", "blocks", "symbols"] as const).map(v => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} />
+                <Tabs id="stitch-style" panels={false} value={stitchStyle} onValueChange={setStitchStyle} items={STITCH_STYLES.map(item => ({ value: item.id, label: item.label }))} />
+                <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 px-1.5" role="group" aria-label="Canvas background">
+                    {CANVAS_BACKGROUNDS.map(item => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`relative size-[22px] cursor-pointer rounded-full border border-input transition-transform after:absolute after:-inset-1.5 after:content-[''] hover:scale-110 ${background === item.id ? "shadow-[0_0_0_2px_var(--card),0_0_0_4px_var(--primary)]" : ""}`}
+                        style={{ background: CANVAS_SURFACES[item.id].paper }}
+                        aria-pressed={background === item.id}
+                        aria-label={`${item.label} canvas background`}
+                        title={`${item.label} background: check pale and dark threads`}
+                        onClick={() => chooseBackground(item.id)}
+                      />
+                    ))}
+                  </div>
+                </div>
+          </ToolPanel>
+          <ToolPanel title="Export">
+            <label className="flex items-center gap-2 text-base">
+              <input type="checkbox" checked={customListing} disabled={Boolean(processing)} onChange={e => setCustomListing(e.target.checked)} />
+              Custom listing (made from the customer&apos;s photo)
+            </label>
+            <p className="text-base text-muted-foreground">{customListing ? "Zip photos: the 3 covers, mockups, infographics and the custom order guide." : designs.length > 1 ? "Zip photos: bundle AI photo, mockups, infographics and the one-zip order guide." : "Zip photos: AI hero, mockups, infographics and the instant-download order guide."}</p>
+            <Button fullWidth disabled={!listingReady || Boolean(processing)} onClick={exportAll}>
+              <Download />
+              Download everything (.zip)
+            </Button>
+            <Button variant="outline" fullWidth disabled={!listingReady || Boolean(processing)} onClick={() => exportPdf("colour")}>
+              <Download />
+              Download colour PDF
+            </Button>
+            <Button variant="outline" fullWidth disabled={!listingReady || Boolean(processing)} onClick={() => exportPdf("bw")}>
+              <Download />
+              Download black & white PDF
+            </Button>
+            <Button variant="outline" fullWidth disabled={!stats?.total || Boolean(processing)} onClick={() => void exportVideo()}>
+              <Video /> Download square video
+            </Button>
+            <Button variant="outline" fullWidth disabled={!stats?.total || Boolean(processing)} onClick={() => void exportVideo(true)}>
+              <Video /> Download 9:16 video
+            </Button>
+            <p className="text-xs">Square 1080 × 1080 · 9:16 1080 × 1920 scrolling pages (12 s) · MP4 or WebM. Pauses while you are on another tab.</p>
+            <Button variant="outline" fullWidth disabled={!stats?.total || Boolean(processing)} onClick={exportPng}>
+              <ImagePlus />
+              Save preview image
+            </Button>
+            <Disclosure variant="inline" summary="Listing tools">
+              <div className="flex flex-col gap-4 pt-5">
+            <SeoPanel intro="Title, description and 13 tags." seo={seo?.result ?? null} stale={Boolean(seo && seo.signature !== signature)} busy={seoBusy} disabled={!listingReady || Boolean(processing)} filename={`${safeFilename(exportName)}-etsy-seo.txt`} saved={savedKeywords} onSavedChange={setSavedKeywords} onGenerate={() => void generateSeo()} />
+            <AiPhotoPanel pattern={exportPattern && stats?.total ? exportPattern : null} designs={exportDesigns} disabled={Boolean(processing)} onError={setError} />
+            {exportPattern && stats?.total ? <MockupPanel pattern={exportPattern} source={source} disabled={Boolean(processing)} onError={setError} /> : null}
+            {exportPattern && stats?.total ? <TemplateMockupPanel designs={[exportPattern]} disabled={Boolean(processing)} onError={setError} /> : null}
+              </div>
+            </Disclosure>
+            {pattern ? (
+              <PdfOptions
+                pattern={pattern}
+                onChange={pdfSettings =>
+                  updateMeta({
+                    pdfSettings,
+                    testStitched:
+                      pdfSettings.stitchingOver === pattern.pdfSettings?.stitchingOver
+                        ? pattern.testStitched
+                        : false,
+                  })
+                }
+              />
+            ) : null}
+          </ToolPanel>
           <ToolPanel title="Your pattern">
             <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 [&_h1]:text-lg [&_h1]:font-semibold [&_h1]:tracking-tight">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground [&_strong]:mr-1 [&_strong]:font-medium [&_strong]:text-foreground [&_strong]:tabular-nums" aria-label="Pattern details">
@@ -1955,29 +2029,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
               </div>
             </ToolPanel>
           ) : null}
-          {pattern ? <QualityPanel pattern={pattern} disabled={!ready || Boolean(processing)} onDropRare={mergeRare} onTryColours={applyColors}
-            onCells={(cells, message) => { if (cells !== pattern.cells) commitCells(cells); setNotice(message); }} /> : null}
           {pattern ? <BackstitchPanel value={pattern.backstitch} onChange={b => updateMeta({ backstitch: b })} disabled={Boolean(processing)} canTrace={Boolean(source)} /> : null}
-          <ToolPanel title="Canvas view">
-                <Tabs id="canvas-mode" panels={false} value={mode} onValueChange={setMode} items={(["stitches", "blocks", "symbols"] as const).map(v => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }))} />
-                <Tabs id="stitch-style" panels={false} value={stitchStyle} onValueChange={setStitchStyle} items={STITCH_STYLES.map(item => ({ value: item.id, label: item.label }))} />
-                <div className="flex items-center gap-1">
-                  <div className="flex items-center gap-1 px-1.5" role="group" aria-label="Canvas background">
-                    {CANVAS_BACKGROUNDS.map(item => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`relative size-[22px] cursor-pointer rounded-full border border-input transition-transform after:absolute after:-inset-1.5 after:content-[''] hover:scale-110 ${background === item.id ? "shadow-[0_0_0_2px_var(--card),0_0_0_4px_var(--primary)]" : ""}`}
-                        style={{ background: CANVAS_SURFACES[item.id].paper }}
-                        aria-pressed={background === item.id}
-                        aria-label={`${item.label} canvas background`}
-                        title={`${item.label} background: check pale and dark threads`}
-                        onClick={() => chooseBackground(item.id)}
-                      />
-                    ))}
-                  </div>
-                </div>
-          </ToolPanel>
           <ToolPanel title="Listing">
             <div className="flex min-w-0 flex-col gap-3" aria-label="Listing designs">
               <div className="flex flex-wrap items-center gap-3">
@@ -1991,7 +2043,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
                     const design = item.id === activeId && pattern ? pattern : item.pattern;
                     const active = item.id === activeId;
                     return (
-                      <li key={item.id} className={`flex w-48 shrink-0 flex-col gap-1 rounded-lg border bg-background p-2 ${active ? "border-primary ring-1 ring-ring" : "border-border"}`}>
+                      <li key={item.id} className={`flex w-48 shrink-0 flex-col gap-1 rounded-lg border bg-background p-2 ${choice(active)}`}>
                         <button type="button" className="flex min-w-0 items-center gap-2 text-left" disabled={Boolean(processing)} aria-current={active} onClick={() => void switchDesign(item.id)} title={active ? "Editing this design" : "Edit this design"}>
                           <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-md bg-accent"><Image src={thumbnail(design)} alt="" width={design.width} height={design.height} className="max-h-full max-w-full [image-rendering:pixelated]" unoptimized /></span>
                           <span className="flex min-w-0 flex-col">
@@ -2010,58 +2062,6 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
                 </ol>
               ) : null}
             </div>
-          </ToolPanel>
-          <ToolPanel title="Export">
-            <label className="flex items-center gap-2 text-base">
-              <input type="checkbox" checked={customListing} disabled={Boolean(processing)} onChange={e => setCustomListing(e.target.checked)} />
-              Custom listing (made from the customer&apos;s photo)
-            </label>
-            <p className="text-base text-muted-foreground">{customListing ? "Zip photos: the 3 covers, mockups, infographics and the custom order guide." : designs.length > 1 ? "Zip photos: bundle AI photo, mockups, infographics and the one-zip order guide." : "Zip photos: AI hero, mockups, infographics and the instant-download order guide."}</p>
-            <Button fullWidth disabled={!listingReady || Boolean(processing)} onClick={exportAll}>
-              <Download />
-              Download everything (.zip)
-            </Button>
-            <Button variant="outline" fullWidth disabled={!listingReady || Boolean(processing)} onClick={() => exportPdf("colour")}>
-              <Download />
-              Download colour PDF
-            </Button>
-            <Button variant="outline" fullWidth disabled={!listingReady || Boolean(processing)} onClick={() => exportPdf("bw")}>
-              <Download />
-              Download black & white PDF
-            </Button>
-            <Button variant="outline" fullWidth disabled={!stats?.total || Boolean(processing)} onClick={() => void exportVideo()}>
-              <Video /> Download square video
-            </Button>
-            <Button variant="outline" fullWidth disabled={!stats?.total || Boolean(processing)} onClick={() => void exportVideo(true)}>
-              <Video /> Download 9:16 video
-            </Button>
-            <p className="text-xs">Square 1080 × 1080 · 9:16 1080 × 1920 scrolling pages (12 s) · MP4 or WebM. Pauses while you are on another tab.</p>
-            <Button variant="outline" fullWidth disabled={!stats?.total || Boolean(processing)} onClick={exportPng}>
-              <ImagePlus />
-              Save preview image
-            </Button>
-            <Disclosure variant="inline" summary="Listing tools">
-              <div className="flex flex-col gap-4 pt-5">
-            <SeoPanel intro="Title, description and 13 tags." seo={seo?.result ?? null} stale={Boolean(seo && seo.signature !== signature)} busy={seoBusy} disabled={!listingReady || Boolean(processing)} filename={`${safeFilename(exportName)}-etsy-seo.txt`} saved={savedKeywords} onSavedChange={setSavedKeywords} onGenerate={() => void generateSeo()} />
-            <AiPhotoPanel pattern={exportPattern && stats?.total ? exportPattern : null} designs={exportDesigns} disabled={Boolean(processing)} onError={setError} />
-            {exportPattern && stats?.total ? <MockupPanel pattern={exportPattern} source={source} disabled={Boolean(processing)} onError={setError} /> : null}
-            {exportPattern && stats?.total ? <TemplateMockupPanel designs={[exportPattern]} disabled={Boolean(processing)} onError={setError} /> : null}
-              </div>
-            </Disclosure>
-            {pattern ? (
-              <PdfOptions
-                pattern={pattern}
-                onChange={pdfSettings =>
-                  updateMeta({
-                    pdfSettings,
-                    testStitched:
-                      pdfSettings.stitchingOver === pattern.pdfSettings?.stitchingOver
-                        ? pattern.testStitched
-                        : false,
-                  })
-                }
-              />
-            ) : null}
           </ToolPanel>
         </ToolSidebar>
       </ToolLayout>

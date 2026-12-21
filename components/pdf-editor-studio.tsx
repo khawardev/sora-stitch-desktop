@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { FileText, MousePointer2 } from "lucide-react";
+import { NavPdf as FileText, Cursor as MousePointer2 } from "@/components/ui/icons";
 import { Check, ChevronLeft, ChevronRight, Download, Refresh as RotateCcw, Spinner as LoaderCircle, Trash as Trash2, Unlink as Link2Off, Upload } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { ImageDropzone } from "@/components/ui/image-dropzone";

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Image from "next/image";
-import { Shirt } from "lucide-react";
+import { Shirt } from "@/components/ui/icons";
 import { Download, Picture as ImageIcon, Spinner as LoaderCircle, Video } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, ipcMain, shell, dialog, net, nativeTheme, utilityProcess } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, session, shell, dialog, net, nativeTheme, utilityProcess } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const isMac = process.platform === 'darwin';
@@ -140,6 +140,7 @@ app.whenReady().then(async () => {
     dialog.showErrorBox('SoraStitch couldn’t start', err.message);
     return app.quit();
   }
+  setupDownloads();
   createWindow();
   setupUpdates();
 });
@@ -200,6 +201,36 @@ async function installUpdate() {
   try { await (isMac ? installMac(upd.latest.version) : installWin(upd.latest.version)); }
   catch (err) { win?.setProgressBar(-1); setUpd({ state: 'available', error: `The update didn’t finish: ${err?.message || err}. Nothing was changed.` }); }
 }
+
+/* ---------- downloads ---------- */
+
+// Every file the app hands over (zips, PDFs, images, videos) is saved straight into one folder, chosen in
+// Settings → Downloads (default Downloads/SoraStitch), with no save dialog. Same names get " (2)", never overwrite.
+const downloadsFile = () => path.join(app.getPath('userData'), 'downloads.json');
+function downloadDir() {
+  try { const dir = JSON.parse(fs.readFileSync(downloadsFile(), 'utf8')).folder; if (dir && fs.existsSync(dir)) return dir; } catch {}
+  return path.join(app.getPath('downloads'), 'SoraStitch');
+}
+function freePath(dir, name) {
+  const ext = path.extname(name), base = name.slice(0, name.length - ext.length);
+  let file = path.join(dir, name);
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${base} (${i})${ext}`);
+  return file;
+}
+function setupDownloads() {
+  session.defaultSession.on('will-download', (_e, item) => {
+    const dir = downloadDir();
+    fs.mkdirSync(dir, { recursive: true });
+    item.setSavePath(freePath(dir, path.basename(item.getFilename()) || 'download'));
+  });
+}
+handle('downloads:get', () => downloadDir());
+handle('downloads:choose', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Folder for SoraStitch downloads', defaultPath: downloadDir(), properties: ['openDirectory', 'createDirectory'] });
+  if (!r.canceled && r.filePaths[0]) fs.writeFileSync(downloadsFile(), JSON.stringify({ folder: r.filePaths[0] }));
+  return downloadDir();
+});
+handle('downloads:open', () => { fs.mkdirSync(downloadDir(), { recursive: true }); return shell.openPath(downloadDir()); });
 
 handle('update:get', () => upd);
 handle('update:check', () => checkUpdates());

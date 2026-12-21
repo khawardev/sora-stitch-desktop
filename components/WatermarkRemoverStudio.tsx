@@ -15,7 +15,7 @@ import { Hint, ToolHeading, ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } 
 import { downloadBlob } from "@/lib/image";
 import type { ImageInspectReport, WatermarkFinding } from "@/lib/image-watermark";
 import type { CleanMode } from "@/lib/image-watermark-server";
-import { cn } from "@/lib/utils";
+import { cn, choice } from "@/lib/utils";
 import { zipFiles } from "@/lib/zip";
 
 type CleanedPayload = {
@@ -344,7 +344,7 @@ export function WatermarkRemoverStudio() {
                   onClick={() => setMode(opt.value)}
                   className={cn(
                     "grid gap-1 rounded-control border p-3 text-left transition-colors cursor-pointer",
-                    selected ? "border-foreground bg-secondary shadow-lift" : "border-border bg-panel hover:bg-panel-hover",
+                    choice(selected),
                   )}
                 >
                   <span className="text-base font-medium">{opt.label}</span>
@@ -451,7 +451,7 @@ export function WatermarkRemoverStudio() {
                   key={item.id}
                   className={cn(
                     "flex shrink-0 items-center gap-2.5 rounded-panel border bg-panel p-2 pr-3 shadow-panel transition-colors",
-                    selected ? "border-foreground" : "border-border",
+                    choice(selected),
                   )}
                 >
                   <button

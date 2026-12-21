@@ -5,7 +5,7 @@ import { ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } from "@/components/
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Package, PencilRuler } from "lucide-react";
+import { Package, PencilRuler } from "@/components/ui/icons";
 import { Close as X, Download, MagicWand as Wand2, Plus, Refresh as RotateCcw, Sparkles, Spinner as LoaderCircle, Trash as Trash2 } from "@/components/ui/icons";
 import { ImageModelFields } from "@/components/image-model-picker";
 import { StylePicker } from "@/components/style-picker";

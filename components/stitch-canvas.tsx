@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { CaretsToAxisDashedHorizontal, CaretsToAxisDashedVertical, Maximize, Minus } from "lucide-react";
+import { FlipV as CaretsToAxisDashedHorizontal, FlipH as CaretsToAxisDashedVertical, FitView as Maximize, Minus } from "@/components/ui/icons";
 import { Check, Close as X, Lock, Plus, Spinner as LoaderCircle } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { chartHex, getStitchStyle, subscribeStitchStyle } from "@/lib/stitch-texture";

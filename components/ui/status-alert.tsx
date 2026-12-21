@@ -1,6 +1,6 @@
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
-import { CircleAlert, CircleCheck, Info, X } from "lucide-react";
+import { CircleAlert, CircleTick as CircleCheck, Info, Close as X } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 
 const alertVariants = cva("flex items-start gap-3 rounded-control px-4 py-3 text-base text-foreground [&_svg]:mt-1 [&_svg]:size-4 [&_svg]:shrink-0", {

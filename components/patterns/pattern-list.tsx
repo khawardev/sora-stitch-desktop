@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { FolderOpen, Grid3x3 } from "lucide-react";
+import { FolderOpen, PatternGrid as Grid3x3 } from "@/components/ui/icons";
 import { Spinner as Loader2, Trash as Trash2 } from "@/components/ui/icons";
 import { PENDING_PATTERN_KEY, writeCloudId } from "@/components/save-to-account";
 import { Alert } from "@/components/ui/status-alert";

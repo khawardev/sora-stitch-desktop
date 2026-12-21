@@ -62,7 +62,13 @@ export function coverSize(trim: Trim, pages: number, paper: Paper) {
   return { width: BLEED * 2 + trimWidth * 2 + spine, height: BLEED * 2 + trimHeight, spine, trimWidth, trimHeight };
 }
 export const fabricSize = (stitches: number, count: number) => ({ inches: stitches / count, cm: stitches / count * 2.54 });
-export const usedThreads = (p: Pattern) => [...new Set(p.cells.filter(c => c >= 0))].sort((a, b) => a - b);
+// Cached per cells array (a changed pattern gets new cells): the KDP page asks for every card on each render.
+const used = new WeakMap<number[], number[]>();
+export const usedThreads = (p: Pattern) => {
+  let list = used.get(p.cells);
+  if (!list) used.set(p.cells, list = [...new Set(p.cells.filter(c => c >= 0))].sort((a, b) => a - b));
+  return [...list];
+};
 // Every stitch in DMC `from` becomes `to`; if `to` is already in the chart the two merge. Unchanged pattern when `from` isn't used.
 export function swapThread(p: Pattern, from: string, to: Thread): Pattern {
   const index = p.palette.findIndex((t, i) => t.code === from && p.cells.includes(i));

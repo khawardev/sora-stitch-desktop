@@ -1,5 +1,5 @@
 "use client";
-import { Minus } from "lucide-react";
+import { Minus } from "@/components/ui/icons";
 import { Plus } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { NativeSelect as Select } from "@/components/ui/native-select";

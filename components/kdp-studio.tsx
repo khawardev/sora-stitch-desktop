@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { ArrowDown, ArrowUp, BookOpen, Hash, PencilRuler } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Hash, PencilRuler } from "@/components/ui/icons";
 import { ChevronLeft, ChevronRight, Download, Eye, Refresh as RefreshCw, Spinner as LoaderCircle, Trash as Trash2, Upload } from "@/components/ui/icons";
 import { Studio } from "@/components/studio";
 import { Button } from "@/components/ui/button";
@@ -73,6 +73,25 @@ function stitchedPreview(p: Pattern) {
   const url = stitchedCanvas(p, false, Math.max(6, Math.ceil(480 / Math.max(p.width, p.height)))).toDataURL("image/jpeg", .9);
   previews.set(p, { style, url });
   return url;
+}
+// The card's stitched preview, drawn once the card nears the view and the browser is idle, so loading, adding or typing
+// in a big book never waits on dozens of thumbnails.
+function StitchedThumb({ pattern }: { pattern: Pattern }) {
+  const [url, setUrl] = useState(() => previews.get(pattern)?.style === getStitchStyle() ? previews.get(pattern)!.url : "");
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (url || !box.current) return;
+    let idle = 0;
+    const seen = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      seen.disconnect();
+      idle = requestIdleCallback(() => setUrl(stitchedPreview(pattern)), { timeout: 500 });
+    }, { rootMargin: "600px" });
+    seen.observe(box.current);
+    return () => { seen.disconnect(); cancelIdleCallback(idle); };
+  }, [url, pattern]);
+  // eslint-disable-next-line @next/next/no-img-element
+  return url ? <img src={url} alt="" decoding="async" className="h-full w-full object-contain" /> : <div ref={box} className="size-full animate-pulse bg-muted" />;
 }
 // A stable number per pattern object, so memo keys can tell when a pattern really changed.
 const patternIds = new WeakMap<Pattern, number>();
@@ -611,8 +630,7 @@ export function KdpStudio() {
                   <img src={d.src} alt="" loading="lazy" decoding="async" className="max-h-full max-w-full object-contain" />
                 </div>
                 <div className="flex aspect-square items-center justify-center overflow-hidden rounded-lg bg-muted" title="Cross stitch preview">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {d.pattern ? <img src={stitchedPreview(d.pattern)} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" />
+                  {d.pattern ? <StitchedThumb key={patternId(d.pattern)} pattern={d.pattern} />
                     : d.status === "error" ? <p className="p-2 text-center text-base text-destructive">{d.error}</p> : <LoaderCircle className="animate-spin text-muted-foreground" />}
                 </div>
               </div>
@@ -645,7 +663,7 @@ export function KdpStudio() {
         </div>
       </div>
     </main>
-    {current?.pattern && <div className="fixed inset-0 z-50 overflow-auto bg-[var(--studio-ground)]" role="dialog" aria-modal="true" aria-label={`Edit ${current.title}`}>
+    {current?.pattern && <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-page" role="dialog" aria-modal="true" aria-label={`Edit ${current.title}`}>
       <Studio key={current.id} embed={{
         pattern: current.pattern, source: current.src, settings: current.editorSettings ?? conversion(current.settings, current.pattern.width),
         draft: current.draft, edited: current.edited,

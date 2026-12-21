@@ -1,8 +1,9 @@
 "use client";
+import { choice } from "@/lib/utils";
 import { useEffect, useRef } from "react";
-import { Shuffle } from "lucide-react";
+import { Shuffle } from "@/components/ui/icons";
 import Image from "next/image";
-import { Check, Trash2, X } from "lucide-react";
+import { Tick as Check, Trash as Trash2, Close as X } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { DESIGN_DIRECTIONS, type CustomStyle, type DesignDirection, type StyleId } from "@/lib/design-inspiration";
 
@@ -73,7 +74,7 @@ export function StylePicker({ value, disabled, onChange, random = false, onRando
               <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
                 {group.items.map(d => (
                   <div key={d.id} className="relative flex">
-                    <button type="button" className={`flex w-full cursor-pointer flex-col gap-2 rounded-panel border bg-card p-2 pb-2.5 text-left transition-[border-color,box-shadow,translate] hover:-translate-y-px hover:shadow-lift [&_strong]:px-0.5 [&_strong]:text-sm [&_strong]:leading-tight [&_strong]:font-semibold ${!random && value.includes(d.id) ? "border-primary bg-muted ring-1 ring-primary" : ""}`} aria-pressed={!random && value.includes(d.id)} onClick={() => toggle(d.id)}>
+                    <button type="button" className={`flex w-full cursor-pointer flex-col gap-2 rounded-panel border bg-card p-2 pb-2.5 text-left transition-[border-color,box-shadow,translate] hover:-translate-y-px hover:shadow-lift [&_strong]:px-0.5 [&_strong]:text-sm [&_strong]:leading-tight [&_strong]:font-semibold ${choice(!random && value.includes(d.id))}`} aria-pressed={!random && value.includes(d.id)} onClick={() => toggle(d.id)}>
                       <span className="relative aspect-square overflow-hidden rounded-control bg-muted [&_img]:size-full [&_img]:object-contain">
                         <Image src={d.image} alt={`${d.label} style example`} width={480} height={480} loading="lazy" unoptimized />
                         {!random && value.includes(d.id) ? <span className="absolute top-1.5 right-1.5 grid size-5.5 place-items-center rounded-full bg-primary text-primary-foreground"><Check size={14} /></span> : null}

@@ -11,7 +11,6 @@ import {
   Clock01Icon,
   ArrowTurnBackwardIcon,
   Delete02Icon,
-  Download04Icon,
   Copy01Icon,
   CrownIcon,
   FavouriteIcon,
@@ -35,7 +34,6 @@ import {
   TextIcon,
   TiktokIcon,
   UnfoldMoreIcon,
-  Upload04Icon,
   Video01Icon,
   ViewIcon,
   ViewOffSlashIcon,
@@ -118,6 +116,33 @@ import {
   ShoppingBag01Icon,
   TextCreationIcon,
   AiGenerativeIcon,
+  HandGrabIcon,
+  EraserIcon,
+  PipetteIcon,
+  SquareDashedMousePointerIcon,
+  ArrowTurnForwardIcon,
+  Maximize01Icon,
+  FileScriptIcon,
+  SquareUnlock02Icon,
+  UnavailableIcon,
+  ImageAdd02Icon,
+  FlipHorizontalIcon,
+  FlipVerticalIcon,
+  MinusSignIcon,
+  PencilRulerIcon,
+  FloppyDiskIcon,
+  ArrowUp02Icon,
+  ArrowDown02Icon,
+  BookOpen01Icon,
+  HashtagIcon,
+  Cursor01Icon,
+  ShuffleIcon,
+  AlertCircleIcon,
+  CheckmarkCircle02Icon,
+  SidebarRightIcon,
+  Upload06Icon,
+  ArrowShrink02Icon,
+  ArrowExpand02Icon,
 } from "@hugeicons/core-free-icons";
 
 export type IconProps = Omit<HugeiconsProps, "icon" | "altIcon"> & {
@@ -171,7 +196,7 @@ CircleCheck.displayName = "CircleCheck";
 export const Clock = createIcon(Clock01Icon, "Clock");
 export const Copy = createIcon(Copy01Icon, "Copy");
 export const Crown = createIcon(CrownIcon, "Crown");
-export const Download = createIcon(Download04Icon, "Download");
+export const Download = createIcon(Download02Icon, "Download");
 export const Eye = createIcon(ViewIcon, "Eye");
 export const EyeOff = createIcon(ViewOffSlashIcon, "EyeOff");
 export const Trash = createIcon(Delete02Icon, "Trash");
@@ -209,7 +234,7 @@ export const Text = createIcon(TextIcon, "Text");
 export const TextFont = createIcon(TextFontIcon, "TextFont");
 export const Tiktok = createIcon(TiktokIcon, "Tiktok");
 export const UnfoldMore = createIcon(UnfoldMoreIcon, "UnfoldMore");
-export const Upload = createIcon(Upload04Icon, "Upload");
+export const Upload = createIcon(Upload06Icon, "Upload");
 export const Video = createIcon(Video01Icon, "Video");
 export const Zap = createIcon(ZapIcon, "Zap", { fill: [0] });
 export const Close = createIcon(Cancel01Icon, "Close");
@@ -341,3 +366,32 @@ export const NavAiPhotos = createIcon(AiImage01Icon, "NavAiPhotos");
 export const NavMockups = createIcon(LayoutAlignBottomIcon, "NavMockups");
 export const NavDownload = createIcon(Download02Icon, "NavDownload");
 export const NavModel = createIcon(AiGenerativeIcon, "NavModel");
+
+// Canvas tools and page actions (were lucide; same Hugeicons set as the sidebar).
+export const Hand = createIcon(HandGrabIcon, "Hand");
+export const Eraser = createIcon(EraserIcon, "Eraser");
+export const Pipette = createIcon(PipetteIcon, "Pipette");
+export const SelectArea = createIcon(SquareDashedMousePointerIcon, "SelectArea");
+export const Redo = createIcon(ArrowTurnForwardIcon, "Redo");
+export const Maximize = createIcon(ArrowExpand02Icon, "Maximize");
+export const Minimize = createIcon(ArrowShrink02Icon, "Minimize");
+export const FitView = createIcon(Maximize01Icon, "FitView");
+export const FileCode = createIcon(FileScriptIcon, "FileCode");
+export const LockOpen = createIcon(SquareUnlock02Icon, "LockOpen");
+export const Ban = createIcon(UnavailableIcon, "Ban");
+export const ImageAdd = createIcon(ImageAdd02Icon, "ImageAdd");
+export const FlipH = createIcon(FlipHorizontalIcon, "FlipH");
+export const FlipV = createIcon(FlipVerticalIcon, "FlipV");
+export const Minus = createIcon(MinusSignIcon, "Minus");
+export const PencilRuler = createIcon(PencilRulerIcon, "PencilRuler");
+export const Save = createIcon(FloppyDiskIcon, "Save");
+export const ArrowUp = createIcon(ArrowUp02Icon, "ArrowUp");
+export const ArrowDown = createIcon(ArrowDown02Icon, "ArrowDown");
+export const BookOpen = createIcon(BookOpen01Icon, "BookOpen");
+export const Hash = createIcon(HashtagIcon, "Hash");
+export const Cursor = createIcon(Cursor01Icon, "Cursor");
+export const Shuffle = createIcon(ShuffleIcon, "Shuffle");
+export const CircleAlert = createIcon(AlertCircleIcon, "CircleAlert");
+export const CircleTick = createIcon(CheckmarkCircle02Icon, "CircleTick");
+export const PanelLeft = createIcon(SidebarLeftIcon, "PanelLeft");
+export const PanelRight = createIcon(SidebarRightIcon, "PanelRight");

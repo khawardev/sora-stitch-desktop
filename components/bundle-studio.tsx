@@ -1,11 +1,12 @@
 "use client";
+import { choice } from "@/lib/utils";
 import { Alert } from "@/components/ui/status-alert";
 import { Disclosure } from "@/components/ui/disclosure";
 import { ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } from "@/components/ui/tool-layout";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { FileText } from "lucide-react";
+import { NavPdf as FileText } from "@/components/ui/icons";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Close as X, Download, LinkIcon as Link2, MagicWand as Wand2, Picture as ImagePlus, Refresh as RotateCcw, Sparkles, Spinner as LoaderCircle, Trash as Trash2 } from "@/components/ui/icons";
 import { ImageModelFields } from "@/components/image-model-picker";
 import { SeoPanel, keywordLibrary, loadSavedKeywords } from "@/components/seo-panel";
@@ -356,7 +357,7 @@ export function BundleStudio() {
               {BUNDLE_LAYOUTS.map(l => {
                 const on = layouts.includes(l.id);
                 return (
-                  <label key={l.id} className={`flex cursor-pointer items-center gap-2.5 rounded-control border py-2 pr-2.5 pl-3 transition-colors hover:border-primary [&_input]:shrink-0 [&_input]:accent-primary [&_span]:flex [&_span]:min-w-0 [&_span]:flex-col [&_span]:gap-0.5 [&_strong]:text-sm [&_strong]:font-semibold [&_small]:text-xs [&_small]:text-muted-foreground${on ? " border-primary bg-accent" : ""}`}>
+                  <label key={l.id} className={`flex cursor-pointer items-center gap-2.5 rounded-control border py-2 pr-2.5 pl-3 transition-colors [&_input]:shrink-0 [&_input]:accent-primary [&_span]:flex [&_span]:min-w-0 [&_span]:flex-col [&_span]:gap-0.5 [&_strong]:text-sm [&_strong]:font-semibold [&_small]:text-xs [&_small]:text-muted-foreground ${choice(on)}`}>
                     <input type="checkbox" checked={on} onChange={() => setLayouts(old => (on ? old.filter(x => x !== l.id) : BUNDLE_LAYOUTS.map(x => x.id).filter(x => x === l.id || old.includes(x))))} />
                     <Image src={`/bundle-layouts/${l.id}.jpg`} alt={`Example of the ${l.label} layout`} width={240} height={240} className="size-[76px] shrink-0 rounded-control border object-cover" />
                     <span><strong>{l.label}</strong><small>{l.hint}</small></span>
@@ -414,7 +415,7 @@ export function BundleStudio() {
                         ) : null}
                       </span>
                     ) : null}
-                    {d.image ? <span className="inline-flex items-center gap-1"><ImagePlus size={13} />Template image</span> : null}
+                    {d.image ? <span>Template image</span> : null}
                   </div>
                   <div className="mt-auto flex flex-col gap-1.5">
                     <Button size="sm" variant="outline" fullWidth asChild>

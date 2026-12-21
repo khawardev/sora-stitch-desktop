@@ -2,8 +2,8 @@
 import { Alert } from "@/components/ui/status-alert";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { Save } from "lucide-react";
-import { Alert as AlertTriangle, ArrowLeft, Download, Edit as Pencil, MagicWand as Wand2, Plus, Sparkles, Spinner as LoaderCircle, Trash as Trash2 } from "@/components/ui/icons";
+import { Save } from "@/components/ui/icons";
+import { Alert as AlertTriangle, ArrowLeft, Download, Pencil, MagicWand as Wand2, Plus, Sparkles, Spinner as LoaderCircle, Trash as Trash2 } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";

@@ -1,7 +1,8 @@
 "use client";
+import { choice } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Eraser, ExternalLink, Grid3x3, Hand, Pipette, Redo2, RotateCcw, SquareDashedMousePointer } from "lucide-react";
-import { Edit as Pencil, Spinner } from "@/components/ui/icons";
+import { Download, Eraser, External as ExternalLink, PatternGrid as Grid3x3, Hand, Pipette, Redo as Redo2, Refresh as RotateCcw, SelectArea as SquareDashedMousePointer } from "@/components/ui/icons";
+import { Pencil, Spinner } from "@/components/ui/icons";
 import { StitchCanvas, type Tool } from "@/components/stitch-canvas";
 import { besideSelection, copyRect, flipClip, pasteClip, type Floating, type Rect } from "@/lib/selection";
 import { Undo, Upload } from "@/components/ui/icons";
@@ -11,9 +12,10 @@ import { ImageDropzone } from "@/components/ui/image-dropzone";
 import { Input } from "@/components/ui/input";
 import { NativeSelect as Select } from "@/components/ui/native-select";
 import { Slider } from "@/components/ui/slider";
-import { Tabs, tabPanelProps } from "@/components/ui/segmented";
 import { Alert } from "@/components/ui/status-alert";
-import { Hint, ToolDisclosure, ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } from "@/components/ui/tool-layout";
+import { CanvasToolbar, Hint, ToolDisclosure, ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } from "@/components/ui/tool-layout";
+import { SideHandles, sideColumns, sideProps, useSidePanels } from "@/components/ui/side-panels";
+import { useCanvasKeys } from "@/components/use-canvas-keys";
 import { downloadBlob, loadImage, readFile } from "@/lib/image";
 import { applyFiletOps, DEFAULT_THREAD_COLOUR, laceCell, blankFilet, chartGeometry, completePairs, convertToFilet, drawChart, filetComplexity, filetPresetConvert, FILET_PRESETS, getFiletPreset, presetHeight, type FiletPreset, drawLace, filetFilename, filetStats, MAX_SQUARES, parseFilet, stitchGuide, THREADS, threadPreset, usedStitches, writtenRows, type FiletOp, type FiletPattern, type Terms } from "@/lib/filet";
 import { createFiletPdf } from "@/lib/filet-pdf";
@@ -35,9 +37,6 @@ import { useSettingsHistory } from "@/hooks/use-settings-history";
 // Filet crochet: image → open/filled mesh chart, hand-edit squares, see the crocheted lace, written row-by-row
 // instructions, and a PDF. Its own file format (.filet.json) and browser autosave, separate from cross stitch.
 const STORAGE_KEY = "sorastitch-filet";
-// Edit = the cross stitch / tapestry editor canvas; Chart = the printed chart (row numbers from the bottom, lacet V's and
-// bar lines); Crocheted look and Written are previews.
-type View = "edit" | "chart" | "lace" | "written";
 const TOOLS = [
   { id: "pan", icon: Hand, label: "Move canvas", key: "Q", code: "KeyQ" },
   { id: "erase", icon: Eraser, label: "Erase (open mesh)", key: "W", code: "KeyW" },
@@ -55,15 +54,6 @@ const STITCH_BRUSHES = [
 type Conv = { width: number; threshold: number | null; invert: boolean; cleanup: boolean; crop: boolean; margins: boolean };
 const message = (e: unknown) => e instanceof Error ? e.message : "Something went wrong.";
 
-function paint(canvas: HTMLCanvasElement | null, p: FiletPattern, cell: number, view: View) {
-  if (!canvas) return;
-  const dpr = window.devicePixelRatio || 1, ctx = canvas.getContext("2d")!;
-  const size = view === "lace" ? { width: p.width * cell + cell * 2, height: p.height * cell + cell * 2 } : chartGeometry(p, cell);
-  canvas.width = Math.round(size.width * dpr); canvas.height = Math.round(size.height * dpr);
-  canvas.style.width = `${size.width}px`; canvas.style.height = `${size.height}px`;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (view === "lace") drawLace(ctx, p, cell); else drawChart(ctx, p, cell);
-}
 // A tiny chart of each border preset on an open panel (the same frame op as the real chart).
 function FrameSwatch({ style }: { style: FrameStyle }) {
   return <canvas aria-hidden className="h-14 [image-rendering:pixelated]" ref={c => {
@@ -92,20 +82,20 @@ export function FiletStudio() {
   useSettingsHistory(pattern, { conv, autoThreshold, threadId }, s => { setConv(s.conv); setAutoThreshold(s.autoThreshold); setThreadId(s.threadId); });
   const [blank, setBlank] = useState({ width: 40, height: 30 });
   const [border, setBorder] = useState({ frame: 1, margin: 1 }), [band, setBand] = useState(2);
-  const [tool, setTool] = useState<Tool>("paint"), [view, setView] = useState<View>("edit"), [cell, setCell] = useState(14);
+  const [tool, setTool] = useState<Tool>("paint");
   const [brush, setBrush] = useState(1), [brushSize, setBrushSize] = useState(1), [grid, setGrid] = useState(true);
   const [selection, setSelection] = useState<Rect | null>(null), [floating, setFloating] = useState<Floating | null>(null);
   const [paper, setPaper] = useState<"letter" | "a4">("letter"), [shop, setShop] = useState("");
+  const panels = useSidePanels("sora:panels:filet");
   const [error, setError] = useState(""), [done, setDone] = useState(""), [busy, setBusy] = useState(false), [step, setStep] = useState(""), [seoStatus, setSeoStatus] = useState("");
   // The seller's own photo of the finished piece: becomes the hero cover (photo 00) and the 1:1 square.
   const [hero, setHero] = useState<{ url: string; img: HTMLImageElement } | null>(null), [heroPreview, setHeroPreview] = useState<string[]>([]);
-  const canvas = useRef<HTMLCanvasElement>(null), projectInput = useRef<HTMLInputElement>(null);
+  const projectInput = useRef<HTMLInputElement>(null);
 
   // Restore the last chart from this browser (after hydration); every change is saved by setPattern.
   useEffect(() => {
     void Promise.resolve().then(() => { try { const saved = localStorage.getItem(STORAGE_KEY); if (saved) setPatternState(parseFilet(JSON.parse(saved))); } catch { /* a damaged save starts blank */ } });
   }, []);
-  useEffect(() => { if (view === "chart" || view === "lace") paint(canvas.current, pattern, cell, view); }, [pattern, cell, view]);
   useEffect(() => { void Promise.resolve().then(() => setHeroPreview(hero ? [false, true].map(sq => renderTapestryHero(null, hero.img, 700, sq, shop.trim() || brand().name, FILET_HERO_HEADING).toDataURL("image/jpeg", 0.85)) : [])); }, [hero, shop]);
   function setPattern(next: FiletPattern) {
     setPatternState(next);
@@ -168,23 +158,7 @@ export function FiletStudio() {
     const x = Math.max(0, left), y = Math.max(0, top);
     setSelection({ x, y, w: Math.max(1, Math.min(left + clip.w, pattern.width) - x), h: Math.max(1, Math.min(top + clip.h, pattern.height) - y) });
   }
-  // Keyboard, as in the tapestry editor: Q W E R T tools, G grid, Ctrl/Cmd Z undo (Shift or Y redo), Escape drops the selection.
-  const keys = useRef({ undo, redo, view });
-  useEffect(() => { keys.current = { undo, redo, view }; });
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if ((e.target as HTMLElement).closest("input,textarea,select,[contenteditable=true]") || keys.current.view !== "edit") return;
-      const k = e.key.toLowerCase();
-      if ((e.metaKey || e.ctrlKey) && (k === "z" || k === "y")) { e.preventDefault(); if (k === "y" || e.shiftKey) keys.current.redo(); else keys.current.undo(); return; }
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-      if (e.key === "Escape") { setSelection(null); setFloating(null); return; }
-      if (e.code === "KeyG") { e.preventDefault(); setGrid(g => !g); return; }
-      const t = TOOLS.find(t => t.code === e.code);
-      if (t) { e.preventDefault(); setTool(t.id); }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useCanvasKeys({ tools: TOOLS, tool, setTool, setGrid, undo, redo, pattern, selection, setSelection, floating, setFloating, pasteFloating });
 
   // Everything for the listing, as on the Tapestry page: buyer files, hero photos, listing photos, 1:1 video, Etsy SEO.
   type Kind = "zip" | "listing" | "video" | "clean" | "hero" | "heroSquare" | "pdf" | "png" | "chart" | "lace" | "txt" | "json";
@@ -296,14 +270,14 @@ export function FiletStudio() {
 
   const s = filetStats(pattern);
   return (
-    <ToolLayout columns="three" fill>
-      <ToolSidebar>
+    <ToolLayout columns="three" fill className={sideColumns(panels)}>
+      <ToolSidebar {...sideProps(panels, "left")}>
         <ToolPanel title="Picture" meta={<div className="flex gap-1"><Button variant="ghost" size="sm" onClick={() => window.open(location.href, "_blank", "noopener")} aria-label="Open in new tab"><ExternalLink />New tab</Button><Button variant="ghost" size="sm" disabled={busy} onClick={resetEditor} aria-label="Reset editor"><RotateCcw />Reset</Button></div>}>
           <ImageDropzone square id="filet-image" image={source} label="Upload a picture" replaceLabel="Replace picture" onFile={f => void pick(f)} hint="Bold silhouettes and lettering work best" />
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Project format">
             {FILET_PRESETS.map(f => (
               <button key={f.id} type="button" role="radio" aria-checked={pattern.preset === f.id} title={f.blurb} onClick={() => applyPreset(f)}
-                className={`grid min-h-11 content-center gap-1 rounded-control border p-2 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${pattern.preset === f.id ? "border-primary bg-tint text-primary" : "border-border"}`}>
+                className={`grid min-h-11 content-center gap-1 rounded-control border p-2 text-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${choice(pattern.preset === f.id)}`}>
                 <span className="text-base font-medium">{f.label} · {f.ratio.width}:{f.ratio.height}</span>
                 <span className="text-base text-muted-foreground tabular-nums">{f.width} meshes wide</span>
               </button>
@@ -327,7 +301,7 @@ export function FiletStudio() {
           <div className="grid grid-cols-3 gap-2" role="group" aria-label="Border style">
             {FRAME_STYLES.map(f => (
               <button key={f.id} type="button" title={f.blurb} aria-pressed={pattern.frame?.style === f.id} onClick={() => op({ op: "frame", style: f.id, width: band })}
-                className={`grid justify-items-center gap-1 rounded-control border p-1.5 text-center text-sm ${pattern.frame?.style === f.id ? "border-foreground ring-2 ring-foreground" : "border-border"}`}>
+                className={`grid justify-items-center gap-1 rounded-control border p-1.5 text-center text-sm ${choice(pattern.frame?.style === f.id)}`}>
                 <FrameSwatch style={f.id} />{f.label}
               </button>
             ))}
@@ -368,59 +342,46 @@ export function FiletStudio() {
       </ToolSidebar>
 
       <ToolWorkspace canvas>
-        <div className="flex flex-wrap items-center gap-2 p-2">
-          <Tabs id="filet-view" value={view} onValueChange={setView} items={[{ value: "edit", label: "Edit" }, { value: "chart", label: "Chart" }, { value: "lace", label: "Crocheted look" }, { value: "written", label: "Written" }]} />
-          {view === "edit" ? (
-            <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Brush stitch">
-              {STITCH_BRUSHES.map((b, i) => (
-                <button key={b.name} type="button" role="radio" aria-checked={brush === i} title={`${b.name}: ${b.hint}`} onClick={() => { setBrush(i); if (tool !== "paint") setTool("paint"); }}
-                  className={`flex h-7 items-center gap-1.5 rounded-md border px-2 text-sm ${brush === i ? "ring-2 ring-foreground ring-offset-2 ring-offset-background" : ""}`}>
-                  <span className="size-3.5 rounded-sm border" style={{ background: b.hex }} />{b.name}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <Button size="icon" variant="ghost" aria-label="Undo" disabled={!past.length} onClick={undo}><Undo /></Button>
-          <Button size="icon" variant="ghost" aria-label="Redo" disabled={!future.length} onClick={redo}><Redo2 /></Button>
-          <Select width="auto" size="sm" value="" onChange={e => { const v = e.target.value; e.target.value = ""; if (v === "invert") op({ op: "invert" }); else if (v === "cleanup") op({ op: "cleanup" }); else if (v.startsWith("flip-")) op({ op: "flip", axis: v.slice(5) as "horizontal" | "vertical" }); else if (v) op({ op: "mirror", direction: v as "left-to-right" }); }}>
+        <SideHandles panels={panels} />
+        <CanvasToolbar>
+          <div className="flex items-center gap-1" aria-label="Editing tools">
+            {TOOLS.map(t => <Button key={t.id} size="icon" variant={tool === t.id ? "secondary" : "ghost"} aria-label={t.label} title={`${t.label} (${t.key})`} aria-keyshortcuts={t.key} aria-pressed={tool === t.id} onClick={() => setTool(t.id)}><t.icon /></Button>)}
+            <Button size="icon" variant={grid ? "secondary" : "ghost"} aria-label="Grid lines" title="Grid lines on/off (G)" aria-keyshortcuts="G" aria-pressed={grid} onClick={() => setGrid(g => !g)}><Grid3x3 /></Button>
+            {tool === "paint" || tool === "erase" ? (
+              <Select width="auto" size="sm" aria-label="Brush size" title="Brush size" value={brushSize} onChange={e => setBrushSize(Number(e.target.value))}>
+                {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}×{n}</option>)}
+              </Select>
+            ) : null}
+          </div>
+          <span className="mx-1.5 block h-5 w-px shrink-0 bg-border" />
+          <Button size="icon" variant="ghost" aria-label="Undo" title="Undo (Ctrl / Cmd Z)" disabled={!past.length} onClick={undo}><Undo /></Button>
+          <Button size="icon" variant="ghost" aria-label="Redo" title="Redo" disabled={!future.length} onClick={redo}><Redo2 /></Button>
+        </CanvasToolbar>
+        {error ? <Alert variant="error" onDismiss={() => setError("")}>{error}</Alert> : null}
+        <div className="flex min-h-0 flex-1 flex-col">
+          <StitchCanvas pattern={editorPattern} mode="blocks" grid={grid} background="white" tool={tool} color={brush} brush={brushSize}
+            fitKey={`${pattern.width}x${pattern.height}`} onCommit={commitCells} onPick={c => { setBrush(c); setTool("paint"); }}
+            selection={selection} onSelect={setSelection} floating={floating} onFloatingChange={setFloating} onFlip={flip} onPasteFloating={pasteFloating} />
+        </div>
+      </ToolWorkspace>
+
+      <ToolSidebar {...sideProps(panels, "right")}>
+        <ToolPanel title="Stitches">
+          <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Brush stitch">
+            {STITCH_BRUSHES.map((b, i) => (
+              <button key={b.name} type="button" role="radio" aria-checked={brush === i} title={`${b.name}: ${b.hint}`} onClick={() => { setBrush(i); if (tool !== "paint") setTool("paint"); }}
+                className={`flex h-8 items-center gap-1.5 rounded-control border px-2.5 text-sm ${choice(brush === i)}`}>
+                <span className="size-3.5 rounded-sm border" style={{ background: b.hex }} />{b.name}
+              </button>
+            ))}
+          </div>
+          <Select aria-label="Transform" value="" onChange={e => { const v = e.target.value; e.target.value = ""; if (v === "invert") op({ op: "invert" }); else if (v === "cleanup") op({ op: "cleanup" }); else if (v.startsWith("flip-")) op({ op: "flip", axis: v.slice(5) as "horizontal" | "vertical" }); else if (v) op({ op: "mirror", direction: v as "left-to-right" }); }}>
             <option value="">Transform…</option><option value="invert">Invert all</option><option value="cleanup">Remove lone squares</option>
             <option value="flip-horizontal">Flip left ↔ right</option><option value="flip-vertical">Flip top ↕ bottom</option>
             <option value="left-to-right">Mirror left half → right</option><option value="right-to-left">Mirror right half → left</option>
             <option value="top-to-bottom">Mirror top half → bottom</option><option value="bottom-to-top">Mirror bottom half → top</option>
           </Select>
-          {view === "edit" ? (
-            <div className="flex items-center gap-1" aria-label="Editing tools">
-              {TOOLS.map(t => <Button key={t.id} size="icon" variant={tool === t.id ? "secondary" : "ghost"} aria-label={t.label} title={`${t.label} (${t.key})`} aria-keyshortcuts={t.key} aria-pressed={tool === t.id} onClick={() => setTool(t.id)}><t.icon /></Button>)}
-              <Button size="icon" variant={grid ? "secondary" : "ghost"} aria-label="Grid lines" title="Grid lines on/off (G)" aria-keyshortcuts="G" aria-pressed={grid} onClick={() => setGrid(g => !g)}><Grid3x3 /></Button>
-              {tool === "paint" || tool === "erase" ? (
-                <Select width="auto" size="sm" aria-label="Brush size" title="Brush size" value={brushSize} onChange={e => setBrushSize(Number(e.target.value))}>
-                  {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n}×{n}</option>)}
-                </Select>
-              ) : null}
-            </div>
-          ) : null}
-          {view === "chart" || view === "lace" ? <label className="ml-auto flex w-40 items-center gap-2 text-sm text-muted-foreground">Zoom<Slider min={4} max={30} value={cell} onValueChange={v => setCell(v as number)} /></label> : null}
-        </div>
-        {error ? <Alert variant="error" onDismiss={() => setError("")}>{error}</Alert> : null}
-        {view === "edit" ? (
-          <div {...tabPanelProps("filet-view", view)} className="flex min-h-0 flex-1 flex-col">
-            <StitchCanvas pattern={editorPattern} mode="blocks" grid={grid} background="white" tool={tool} color={brush} brush={brushSize}
-              fitKey={`${pattern.width}x${pattern.height}`} onCommit={commitCells} onPick={c => { setBrush(c); setTool("paint"); }}
-              selection={selection} onSelect={setSelection} floating={floating} onFloatingChange={setFloating} onFlip={flip} onPasteFloating={pasteFloating} />
-          </div>
-        ) : (
-        <div {...tabPanelProps("filet-view", view)} className="min-h-0 flex-1 overflow-auto rounded-panel bg-panel p-3">
-          {view === "written" ? (
-            <div className="grid max-w-3xl gap-4 text-base">
-              {stitchGuide(pattern.terms, usedStitches(pattern)).map(g => <p key={g.title}><strong>{g.title}.</strong> {g.text}</p>)}
-              <pre className="whitespace-pre-wrap font-mono text-sm leading-relaxed">{writtenRows(pattern).join("\n")}</pre>
-            </div>
-          ) : <canvas ref={canvas} />}
-        </div>
-        )}
-      </ToolWorkspace>
-
-      <ToolSidebar>
+        </ToolPanel>
         <ToolPanel title="Preview & package">
           <Button variant="outline" disabled={busy} onClick={() => void download("clean")}><Download />Clean preview PNG</Button>
           <div className="grid gap-2">

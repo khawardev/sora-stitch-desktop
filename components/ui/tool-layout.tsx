@@ -11,8 +11,9 @@ const toolLayoutVariants = cva("flex min-h-full flex-col lg:grid", {
     columns: {
       one: "lg:grid-cols-1",
       two: "lg:grid-cols-[320px_minmax(0,1fr)]",
-      // Canvas tools: too wide for the 1080 page column; capped at 1440 and centred on big screens.
-      three: "lg:mx-auto lg:w-full lg:max-w-[1440px] lg:grid-cols-[300px_minmax(0,1fr)_320px] xl:grid-cols-[336px_minmax(0,1fr)_372px]",
+      // Canvas tools: too wide for the 1080 page column; capped at 1440 and centred on big screens. The side columns
+      // are --cl / --cr so a page can slide one shut (side-panels.tsx sideColumns).
+      three: "lg:mx-auto lg:w-full lg:max-w-[1440px] lg:grid-cols-[var(--cl)_minmax(0,1fr)_var(--cr)] [--cl:300px] [--cr:320px] xl:[--cl:336px] xl:[--cr:372px] lg:transition-[grid-template-columns] lg:duration-300 lg:ease-out",
       // Workspace first, gallery on the right (Ideas).
       aside: "lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]",
       // Loop page for tools without a canvas: centred 1080px; the title ([data-head]) across the top, then the
@@ -62,7 +63,7 @@ export function ToolDisclosure({ title, children, open }: { title: string; child
 
 /** The main column. `canvas` drops the padding to a thin gutter so a canvas gets the room. */
 export function ToolWorkspace({ canvas, className, ...props }: React.ComponentProps<"section"> & { canvas?: boolean }) {
-  return <section className={cn("flex min-h-0 min-w-0 flex-col gap-5 lg:overflow-y-auto", canvas ? "p-2" : "mx-auto w-full max-w-[784px] p-4 min-[1000px]:p-8", className)} {...props} />;
+  return <section className={cn("flex min-h-0 min-w-0 flex-col gap-5 lg:overflow-y-auto", canvas ? "relative p-2" : "mx-auto w-full max-w-[784px] p-4 min-[1000px]:p-8", className)} {...props} />;
 }
 
 /** Title and one line at the top of a workspace, actions on the right. */
@@ -81,4 +82,9 @@ export function ToolHeading({ title, description, children }: { title: React.Rea
 /** Muted helper line under a control. */
 export function Hint({ className, ...props }: React.ComponentProps<"p">) {
   return <p className={cn("text-sm text-muted-foreground", className)} {...props} />;
+}
+
+/** The strip above a canvas: tools on the left, view controls on the right. */
+export function CanvasToolbar({ className, ...props }: React.ComponentProps<"div">) {
+  return <div className={cn("mb-2 flex min-h-12 shrink-0 flex-wrap items-center gap-1 rounded-panel bg-tray px-2 py-1.5", className)} {...props} />;
 }

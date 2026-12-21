@@ -12,6 +12,12 @@ contextBridge.exposeInMainWorld('sora', {
     install: () => ipcRenderer.invoke('update:install'),
     onChange(cb) { const f = (_, u) => cb(u); ipcRenderer.on('update', f); return () => ipcRenderer.removeListener('update', f); },
   },
+  // Where downloads are saved (Settings → Downloads).
+  downloads: {
+    get: () => ipcRenderer.invoke('downloads:get'),
+    choose: () => ipcRenderer.invoke('downloads:choose'),
+    open: () => ipcRenderer.invoke('downloads:open'),
+  },
   // Native menus, dialogs and the window background follow the app's light/dark/system choice.
   setTheme: mode => ipcRenderer.send('theme', mode),
 });

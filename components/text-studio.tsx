@@ -1,4 +1,5 @@
 "use client";
+import { choice } from "@/lib/utils";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download, Edit as Pencil } from "@/components/ui/icons";
@@ -130,7 +131,7 @@ export function TextStudio() {
                 <p className="text-sm font-medium">Color scheme: <span className="font-normal">{scheme}</span></p>
                 <div className="grid grid-cols-2 gap-2">
                   {TEXT_SCHEMES.map(s => (
-                    <button key={s.name} type="button" onClick={() => pickScheme(s.name)} className={`cursor-pointer rounded-control border p-2 text-left text-xs ${scheme === s.name ? "border-primary bg-primary/10" : "bg-card"}`}>
+                    <button key={s.name} type="button" onClick={() => pickScheme(s.name)} className={`cursor-pointer rounded-control border p-2 text-left text-xs ${choice(scheme === s.name)}`}>
                       <span className="mb-1 flex h-2.5 overflow-hidden rounded-full">{schemeThreads(s.codes).map(t => <span key={t.code} className="flex-1" style={{ background: t.hex }} />)}</span>{s.name}
                     </button>
                   ))}

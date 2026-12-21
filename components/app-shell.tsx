@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useStored } from "@/lib/use-stored";
 import { useTheme } from "next-themes";
 import { ImageModelMenu } from "@/components/image-model-picker";
 import { Button } from "@/components/ui/button";
@@ -20,16 +21,6 @@ export type ShellUser = { name: string; shopName?: string | null; shopUrl?: stri
 // tools expand to their sub-pages, footer) and the page in one white panel inset 4px. ⌘S hides the sidebar.
 const SIDEBAR_KEY = "sorastitch-sidebar", OPEN_KEY = "sorastitch-sidebar-open";
 const GROUPS: ToolGroup[] = ["Create", "Sell"];
-// Per-window UI choices (sidebar hidden, expanded tools) in localStorage; the server renders the defaults.
-const listeners = new Set<() => void>();
-function useStored(key: string, fallback: string): [string, (value: string) => void] {
-  const value = useSyncExternalStore(
-    cb => { listeners.add(cb); return () => { listeners.delete(cb); }; },
-    () => { try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; } },
-    () => fallback,
-  );
-  return [value, next => { try { localStorage.setItem(key, next); } catch {} listeners.forEach(l => l()); }];
-}
 // Sub-page icons. Row icons are Hugeicons stroke, duotone on the current row.
 const TAB_ICONS: Record<string, Icon> = { generate: NavSurprise, own: NavOwnIdea, inspiration: NavInspiration, ai: NavAiPhotos, mockups: NavMockups, files: NavDownload };
 const Glyph = ({ icon: I, on }: { icon: Icon; on?: boolean }) =>

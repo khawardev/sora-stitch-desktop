@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Spinner as Loader2 } from "@/components/ui/icons";
 import { saveAccount } from "@/lib/account-client";
 import { DEFAULT_BRAND } from "@/lib/brand";
@@ -85,6 +85,27 @@ export function KeysForm({ hasOpenai, hasGemini, hasUpdates }: { hasOpenai: bool
         <Field id="githubToken" label="Updates token" hint={hasUpdates ? "Saved. Enter a new one to replace it." : "GitHub read-only token, so the app can download its updates."}><Input id="githubToken" name="githubToken" type="password" autoComplete="off" placeholder="github_pat_…" /></Field>
         <Actions><Button type="submit" disabled={pending}><Spinner show={pending} />Save keys</Button></Actions>
       </form>
+    </Frame>
+  );
+}
+
+type DownloadsBridge = { get: () => Promise<string>; choose: () => Promise<string>; open: () => Promise<string> };
+const downloadsBridge = () => (window as { sora?: { downloads?: DownloadsBridge } }).sora?.downloads;
+
+// Desktop app only: the one folder every download goes into.
+export function DownloadsForm() {
+  const [folder, setFolder] = useState<string | null>(null);
+  useEffect(() => { void downloadsBridge()?.get().then(setFolder); }, []);
+  if (folder === null) return null;
+  return (
+    <Frame title="Downloads" footer={<span>Every zip, PDF, image and video from the app is saved here.</span>}>
+      <div className="flex flex-col gap-4">
+        <Field id="downloads-folder" label="Save downloads to"><Input id="downloads-folder" value={folder} readOnly title={folder} /></Field>
+        <Actions>
+          <Button variant="outline" onClick={() => void downloadsBridge()?.open()}>Show folder</Button>
+          <Button onClick={() => void downloadsBridge()?.choose().then(setFolder)}>Change folder</Button>
+        </Actions>
+      </div>
     </Frame>
   );
 }

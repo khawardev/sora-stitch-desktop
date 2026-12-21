@@ -39,5 +39,10 @@ export const FABLE_THEME: Theme = {
   ink: "#1f3a68", soft: "#55657f", page: "#f8ede2", panel: "#f8ede2", card: "#fffaf4", bar: "#1f3a68", barInk: "#fffaf4", gold: "#f5deaa", stripe: "#fcf5ee", accent: "#1f3a68",
   mark: "#d39a2c", wordmark: "Fable & Row",
 };
-export const themeFor = (shop: string) => /fable/i.test(shop) ? FABLE_THEME : SORA_THEME;
+// SoraStitch's look is only for SoraStitch: every other shop gets the second look, with its own name as the wordmark.
+export const themeFor = (shop: string) => {
+  const name = shop.trim().toLowerCase();
+  if (!name || name === DEFAULT_BRAND.name.toLowerCase()) return SORA_THEME;
+  return /fable/i.test(name) ? FABLE_THEME : { ...FABLE_THEME, wordmark: undefined };
+};
 export const rgbOf = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];

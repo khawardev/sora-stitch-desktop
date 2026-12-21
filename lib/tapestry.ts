@@ -258,6 +258,7 @@ export const FRAME_STYLES = [
   { id: "dotted", label: "Dotted", blurb: "Band with a row of dots inside" },
   { id: "checker", label: "Checkered", blurb: "Band with a checkerboard trim" },
   { id: "sawtooth", label: "Sawtooth", blurb: "Band with triangle teeth pointing in" },
+  { id: "sawtooth-out", label: "Sawtooth out", blurb: "Band with triangle teeth pointing out" },
   { id: "diamonds", label: "Diamond chain", blurb: "Band with a row of small diamonds" },
   { id: "rope", label: "Rope", blurb: "Band with a twisted cord trim" },
   { id: "rings", label: "Ring chain", blurb: "Band with a row of open rings and an inner line" },
@@ -278,17 +279,21 @@ function edgeColour(p: TapestryPattern, not: number) {
   return n[best] > 0 ? best : p.palette.findIndex((_, i) => i !== not);
 }
 const luma = (hex: string) => { const [r, g, b] = hexToRgb(hex); return 0.3 * r + 0.59 * g + 0.11 * b; };
-function frame(p: TapestryPattern, style: FrameStyle, f: number, width: number): TapestryPattern {
+// `bg`: a fixed background colour (cross stitch: blank fabric), else guessed from the chart's edge. `pad` false: no
+// inner strip for edge-to-edge designs, so the border sits right against the design.
+function frame(p: TapestryPattern, style: FrameStyle, f: number, width: number, max = MAX_STITCHES, bg?: number, pad = true): TapestryPattern {
   const n = Math.max(1, Math.round(width)), { width: W, height: H } = p;
-  let b = edgeColour(p, f), outer = 0;
+  let b = bg ?? edgeColour(p, f), outer = 0;
   for (let i = 0; i < p.cells.length; i++) { const x = i % W, y = (i - x) / W; if ((x === 0 || y === 0 || x === W - 1 || y === H - 1) && p.cells[i] === b) outer++; }
   // Edge to edge design: the strip takes the palette colour that stands out most against the band.
   const bleed = outer < (2 * (W + H) - 4) * 0.6;
-  if (bleed) b = p.palette.map((y, i) => [i, Math.abs(luma(y.hex) - luma(p.palette[f].hex))]).filter(([i]) => i !== f).sort((a, c) => c[1] - a[1])[0][0];
+  if (bleed && bg === undefined) b = p.palette.map((y, i) => [i, Math.abs(luma(y.hex) - luma(p.palette[f].hex))]).filter(([i]) => i !== f).sort((a, c) => c[1] - a[1])[0][0];
   // Rows/columns added on each side: the band, plus the gap and trim rows, plus the inner strip for edge-to-edge designs.
-  const trim = { double: Math.max(1, Math.round(n / 2)) + 1, dotted: 3, checker: 3, sawtooth: 4, diamonds: 7, rope: 4, rings: 8, lace: 10, speckled: 5 }[style as string] ?? 0;
-  const mat = bleed ? Math.max(2, n) : 0, g = n + trim + mat, w = W + 2 * g, h = H + 2 * g;
-  if (w > MAX_STITCHES || h > MAX_STITCHES) throw new Error(`A tapestry chart can be at most ${MAX_STITCHES} stitches on a side: use a narrower border.`);
+  const trim = { double: Math.max(1, Math.round(n / 2)) + 1, dotted: 3, checker: 3, sawtooth: 4, "sawtooth-out": 4, diamonds: 7, rope: 4, rings: 8, lace: 10, speckled: 5 }[style as string] ?? 0;
+  // No padding: styles whose last trim ring is an empty gap overlap it with the design, so the border touches the stitches.
+  const tail = pad ? 0 : ({ dotted: 1, sawtooth: 1, "sawtooth-out": 1, diamonds: 1, rope: 1 } as Record<string, number>)[style] ?? 0;
+  const mat = bleed && pad ? Math.max(2, n) : 0, g = n + trim + mat - tail, w = W + 2 * g, h = H + 2 * g;
+  if (w > max || h > max) throw new Error(`A chart can be at most ${max} stitches on a side: use a narrower border.`);
   const cells: number[] = new Array(w * h).fill(b);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) cells[(y + g) * w + x + g] = p.cells[y * W + x];
   // ring(x, y) = distance in stitches from the outer edge; corner(x, y) = [dx, dy] from the nearest inner corner of the band.
@@ -299,6 +304,8 @@ function frame(p: TapestryPattern, style: FrameStyle, f: number, width: number):
     const i = y * w + x, r = ring(x, y);
     // Position along the edge, mirrored about its middle so trims come out symmetric.
     const horiz = r === y || r === h - 1 - y, a = Math.floor(horiz ? Math.abs(x - (w - 1) / 2) : Math.abs(y - (h - 1) / 2));
+    // Outward teeth: 3 rows of triangles on the outside (narrowing outward), the band, then a blank gap row.
+    if (style === "sawtooth-out" && r < n + trim) { if (r < 3 ? Math.abs((a % 6) - 2.5) < 1 + r : r < n + 3) cells[i] = f; continue; }
     if (r < n) { cells[i] = f; continue; }
     if (style === "double" && r === n + trim - 1) { cells[i] = f; continue; }
     if (style === "dotted" && r === n + 1) { const along = x === n + 1 || x === w - n - 2 ? y : x; if ((along - n - 1) % 2 === 0) cells[i] = f; continue; }

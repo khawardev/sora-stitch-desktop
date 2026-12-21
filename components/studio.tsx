@@ -27,11 +27,11 @@ import { traceBackstitch } from "@/lib/backstitch";
 import { symbolText } from "@/lib/pdf-symbols";
 import { ConversionCancelled, convertAsync } from "@/lib/convert-async";
 import { analyzeArtwork, convertWithinBudget, photoImportSettings, refinedSettings, stitchCount } from "@/lib/auto-refine";
-import { designBounds, fabricCountsWith, flossCodes, isFabricCount, halfThread, hoopSpan, isolatedCells, mergeRareColors, setStitchType, threadKey, patternStats, resizePattern, safeFilename, stitchesForInches, threadChanges, trimPattern, validatePattern, withEditMargin } from "@/lib/pattern";
+import { fabricCountsWith, flossCodes, isFabricCount, halfThread, hoopSpan, isolatedCells, mergeRareColors, setStitchType, threadKey, patternStats, resizePattern, safeFilename, stitchesForInches, threadChanges, trimPattern, validatePattern } from "@/lib/pattern";
 import { HOOP_PAD, frameFit, validatePdfSettings } from "@/lib/pdf-settings";
 import { downloadBlob, loadImage, readFile } from "@/lib/image";
 import { CANVAS_SURFACES, previewPng, type CanvasBackground, type ViewMode } from "@/lib/render";
-import { chartHex, getStitchStyle, setStitchStyle, STITCH_STYLES, subscribeStitchStyle } from "@/lib/stitch-texture";
+import { getStitchStyle, setStitchStyle, STITCH_STYLES, subscribeStitchStyle } from "@/lib/stitch-texture";
 import { fontTextMask, TEXT_FONTS } from "@/lib/text-fonts";
 import { DEFAULT_TEXT_TOOL, TextToolPanel } from "./text-tool-panel";
 import { EDITOR_SETTINGS, FRAME_PRESETS, MAX_HEIGHT, MAX_WIDTH, displayDesignInches, fitCanvas, oversizeWarning, type ConversionSettings, type DisplayKind, type Pattern, type PixelBuffer, type Thread } from "@/lib/types";
@@ -40,6 +40,9 @@ import { useSettingsHistory } from "@/hooks/use-settings-history";
 import { besideSelection, clearRect, copyRect, flipClip, pasteClip, scaleClip, type Clip, type Floating, type Rect } from "@/lib/selection";
 import { fromInches, toInches, measurementNumber, measurementLabel, type MeasurementUnit } from "@/lib/measurement";
 import { Tabs } from "@/components/ui/segmented";
+import { addBorder, CROSS_STYLES, hasBorder, lockBorder, removeBorder, type CrossBorder, type CrossStyle } from "@/lib/cross-border";
+import { BLACK, ThreadSwatches } from "./thread-swatches";
+import { Switch } from "@/components/ui/base/switch";
 
 const STORAGE_KEY = "little-stitch-project-v1";
 const SWAPS_KEY = "little-stitch-thread-swaps-v1";
@@ -176,11 +179,11 @@ function historyReducer(state: History, action: Action): History {
     return { present: keepBackstitch(state.future[0], state.present), past: [...state.past, state.present].slice(-40), future: state.future.slice(1) };
   }
   // Switching listing designs starts a fresh history, so Undo never jumps to another design.
-  // Patterns arriving in the editor get blank space around the design, so its edges are easy to reach and extend.
+  // The canvas shows only the pattern area: no blank editing margin (old saved margins are trimmed off; the requested canvas stays).
   if (action.type === "clear") return { present: null, past: [], future: [] };
-  if (action.type === "load") return { present: withEditMargin(action.pattern), past: [], future: [] };
+  if (action.type === "load") return { present: trimPattern(action.pattern), past: [], future: [] };
   if (action.type === "meta") return state.present ? { ...state, present: { ...state.present, ...action.patch } } : state;
-  const next = action.type === "replace" ? withEditMargin(action.pattern) : state.present ? { ...state.present, cells: action.cells, testStitched: false } : null;
+  const next = action.type === "replace" ? trimPattern(action.pattern) : state.present ? { ...state.present, cells: action.cells, testStitched: false } : null;
   return { present: next, past: state.present ? [...state.past, state.present].slice(-40) : [], future: [] };
 }
 
@@ -191,6 +194,18 @@ function message(e: unknown) {
   return e instanceof Error ? e.message : "Something went wrong. Please try again.";
 }
 
+
+// A tiny chart of each border preset around a blank panel (the same frame op as the real chart).
+function BorderSwatch({ style }: { style: CrossStyle }) {
+  return <canvas aria-hidden className="h-12 [image-rendering:pixelated]" ref={c => {
+    if (!c) return;
+    const grey = { code: "", name: "", hex: "#8a8a86", rgb: [138, 138, 134] };
+    const { pattern: p } = addBorder({ version: 1, title: "", width: 20, height: 26, cells: new Array(20 * 26).fill(0), palette: [grey], fabricCount: 14, strands: 2, notes: "", testStitched: false }, style, 1, BLACK, false), ctx = c.getContext("2d")!;
+    c.width = p.width; c.height = p.height;
+    // Blank fabric in light grey, so the stamp's white paper shows.
+    p.cells.forEach((v, i) => { ctx.fillStyle = v < 0 ? "#e4e4e0" : p.palette[v].hex; ctx.fillRect(i % p.width, Math.floor(i / p.width), 1, 1); });
+  }} />;
+}
 
 // Embeds the full editor (no site header, no saved project) in another page's dialog, e.g. the KDP book.
 export type StudioEmbed = { edited?: boolean; draft?: import("@/lib/kdp-project").KdpEditorDraft; onDraft?: (draft: import("@/lib/kdp-project").KdpEditorDraft) => void; pattern: Pattern; source: string; settings: ConversionSettings; onDone: (pattern: Pattern, settings: ConversionSettings, source: string) => void; onCancel: () => void };
@@ -225,7 +240,8 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
   }, [expanded]);
   const [busy, setBusy] = useState<string | null>(null);
   // Decides the zip's photo set: custom-from-photo listings lead with the covers; otherwise one design = single, several = bundle.
-  const [customListing, setCustomListing] = useState(false);
+  // shortcut: the custom-listing checkbox was removed from Export; flip to true here (or restore the checkbox) to build custom-photo zips.
+  const customListing = false as boolean;
   // Read by the window key handler, which is registered once.
   const busyRef = useRef<string | null>(busy);
   const [stage, setStage] = useState<string | null>(null);
@@ -263,6 +279,10 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
   const setCloudId = (id: string | null) => { setCloudIdState(id); if (persist) writeCloudId(id); };
   const [tool, setTool] = useState<Tool>("pan");
   const [activeColor, setActiveColor] = useState(0);
+  // The border on the chart (lib/cross-border): re-applied after every regenerate or resize, so size and colour changes keep it.
+  // shortcut: lives in editor state, not the saved pattern; after a reload the border stays as stitches but can't be swapped or removed (Undo still works in-session).
+  const [border, setBorder] = useState<CrossBorder | null>(null), [borderWidth, setBorderWidth] = useState(1);
+  const [borderThread, setBorderThread] = useState<Thread>(BLACK), [borderPad, setBorderPad] = useState(false);
   const [brush, setBrush] = useState(1);
   const [mode, setMode] = useState<ViewMode>("stitches");
   // Grid lines are never drawn on the editing canvas.
@@ -333,13 +353,15 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     if (sizeStateRef.current === "applying") setSizeState("clean");
     const count = pattern.fabricCount, over = pattern.pdfSettings?.stitchingOver ?? 1, d = displayRef.current;
     setSizeInches({ width: String(+applied.chartInchesWidth.toFixed(2)), height: String(+applied.chartInchesHeight.toFixed(2)) });
-    const matches = (x: { kind: DisplayKind; width: number; height: number }) => { const e = displayDesignInches(x.kind, x.width, x.height); return Math.floor(e.width * count / over) === applied.chartWidth && Math.floor(e.height * count / over) === applied.chartHeight; };
+    // The frame size is the chart without its border (the border grows the chart around it).
+    const on = border && hasBorder(pattern, border) ? border : null, bw = on ? 2 * on.grow : 0, bh = on ? 2 * on.grow + on.extra : 0;
+    const matches = (x: { kind: DisplayKind; width: number; height: number }) => { const e = displayDesignInches(x.kind, x.width, x.height); return Math.floor(e.width * count / over) === applied.chartWidth - bw && Math.floor(e.height * count / over) === applied.chartHeight - bh; };
     // The picked hoop/frame travels with the pattern so the PDF cover names it; after a refresh it is highlighted again.
     const saved = pattern.pdfSettings?.display;
     const picked = d ? (matches(d) ? d : null) : saved && !plainSize.current && matches(saved) ? saved : null;
     if (picked !== d) setDisplay(picked);
     if (JSON.stringify(picked ?? undefined) !== JSON.stringify(saved)) updateMeta({ pdfSettings: { ...validatePdfSettings(pattern.pdfSettings), display: picked ?? undefined } });
-  }, [pattern, applied]);
+  }, [pattern, applied, border]);
   function selectDisplay(kind: DisplayKind, width: number, height = width) {
     const d = displayDesignInches(kind, width, height);
     if (!(d.width > 0 && d.height > 0)) return;
@@ -607,6 +629,8 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
         void fetch("/example-goose.png").then(r => r.blob()).then(blob => saveArt({id:"editor-source",blob,title:defaultPattern.title,width:defaultPattern.width,colors:defaultPattern.palette.length,createdAt:new Date().toISOString()})).catch(()=>{});
         threadSwaps.current.clear();
         storeSwaps(threadSwaps.current);
+        // A fresh conversion: size changes regenerate it from the image instead of resampling the stitches.
+        pendingOrigin.current = null;
         dispatch({ type: "replace", pattern: defaultPattern });
       } catch (e) {
         if (!cancelled) setError(message(e));
@@ -807,10 +831,10 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     const sizeOnly = keys.every(k => k === "width" || k === "height" || settings[k] === nextSettings[k]);
     const o = origin.current, unedited = Boolean(pattern && o && pattern.cells === o.cells && pattern.palette === o.palette);
     if (pattern && sizeOnly && (!unedited || o?.base || !pixelsRef.current)) {
-      const base = unedited && o?.base ? o.base : pattern;
+      const chart = unedited && o?.base ? o.base : pattern, base = border && hasBorder(chart, border) ? removeBorder(chart, border) : chart;
       conversionTimer.current = setTimeout(() => {
         if (sequence !== conversionSequence.current) return;
-        replace({ ...resizePattern(base, nextSettings.width, nextSettings.height, nextSettings), ...(fabricCount ? { fabricCount } : {}) }, base);
+        replace(reBorder({ ...resizePattern(base, nextSettings.width, nextSettings.height, nextSettings), ...(fabricCount ? { fabricCount } : {}) }), base);
         setError("");
         setNotice("Resized your chart and kept your stitch and colour edits. Undo restores the previous size.");
       }, 120);
@@ -827,7 +851,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
         const difference = next.cells.filter(c => c >= 0).length - pattern.cells.filter(c => c >= 0).length;
         setOutlineChange(difference ? `${difference > 0 ? "Added" : "Removed"} ${Math.abs(difference)} outline ${Math.abs(difference) === 1 ? "stitch" : "stitches"}. Undo restores the previous chart.` : "No stitches changed at this setting.");
       }
-      replace({
+      replace(reBorder({
         ...applyThreadSwaps(next),
         fabricCount: fabricCount ?? pattern?.fabricCount ?? 14,
         strands: pattern?.strands ?? 2,
@@ -835,7 +859,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
         pdfSettings: pattern?.pdfSettings,
         // Lines are re-traced for the new chart right after (traceKey changes with the settings).
         backstitch: pattern?.backstitch && { ...pattern.backstitch, paths: [] },
-      }, null);
+      }), null);
       setError("");
       setNotice("Live preview updated. Undo restores your previous pattern.");
     } catch (e) {
@@ -844,6 +868,41 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       if (sequence === conversionSequence.current) { setConverting(false); setStage(null); }
     }
     },120);
+  }
+
+  // Palette index of `thread`, adding it to the chart's key when new (unused entries are skipped by stats and exports).
+  // Adding a thread is no hand edit: a fresh chart stays fresh, so size changes still regenerate it.
+  function ensureThread(p: Pattern, thread: Thread) {
+    const i = p.palette.findIndex(t => threadKey(t) === threadKey(thread));
+    if (i >= 0) return i;
+    const palette = [...p.palette, thread], o = origin.current;
+    dispatch({ type: "meta", patch: { palette } });
+    if (o && o.cells === p.cells && o.palette === p.palette) origin.current = { ...o, palette };
+    return palette.length - 1;
+  }
+  // Puts the current border back on a regenerated or resized chart (dropped, with a message, if it no longer fits).
+  function reBorder(next: Pattern): Pattern {
+    if (!border || !pattern || !hasBorder(pattern, border)) return next;
+    try { const r = addBorder(next, border.style, border.width, border.thread, border.pad); setBorder(r.border); return r.pattern; }
+    catch (e) { setBorder(null); setError(message(e)); return next; }
+  }
+  // Adds or swaps the border in the selected thread. A fresh chart stays fresh (size changes still regenerate it and
+  // re-add the border); Undo takes it off.
+  function applyBorder(style: CrossStyle, { width = borderWidth, thread = borderThread, pad = borderPad } = {}) {
+    if (!pattern) return;
+    const current = border && hasBorder(pattern, border) ? border : null;
+    try {
+      const o = origin.current, fresh = Boolean(o && !o.base && pattern.cells === o.cells && pattern.palette === o.palette);
+      const r = addBorder(current ? removeBorder(pattern, current) : pattern, style, width, thread, pad);
+      setBorder(r.border); replace(r.pattern, fresh ? null : undefined); setError("");
+      setNotice(`Added a ${CROSS_STYLES.find(f => f.id === style)?.label.toLowerCase()} border in DMC ${thread.code}. Undo removes it.`);
+    } catch (e) { setError(message(e)); }
+  }
+  function takeOffBorder() {
+    if (!pattern || !border || !hasBorder(pattern, border)) return;
+    const o = origin.current, fresh = Boolean(o && !o.base && pattern.cells === o.cells && pattern.palette === o.palette);
+    replace(removeBorder(pattern, border), fresh ? null : undefined); setBorder(null);
+    setNotice("Border removed. Undo brings it back.");
   }
 
   async function importProject(file: File) {
@@ -1092,6 +1151,10 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
 
   function changeThread(thread: Thread, index = activeColor) {
     if (!pattern) return;
+    // Swaps are replayed on every reconversion (applyThreadSwaps), so they don't count as hand edits: an unedited
+    // chart stays unedited and size changes still regenerate it from the image instead of resampling the stitches.
+    const o = origin.current, keepFresh = Boolean(o && !o.base && pattern.cells === o.cells && pattern.palette === o.palette);
+    const replace_ = (next: Pattern) => replace(locked(next), keepFresh ? null : undefined);
     const palette = [...pattern.palette];
     const existing = palette.findIndex(t => t.code === thread.code);
     if (palette[index].code !== thread.code) threadSwaps.current.set(palette[index].code, thread);
@@ -1100,12 +1163,12 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     if (existing >= 0 && existing !== index) {
       // Merging: the old entry stays in the palette unused; stats and exports skip unused threads.
       const cells = pattern.cells.map(c => (c === index ? existing : c));
-      replace({ ...pattern, cells, testStitched: false });
+      replace_({ ...pattern, cells, testStitched: false });
       setActiveColor(existing);
       setNotice(`Merged into DMC ${thread.code}.`);
     } else {
       palette[index] = thread;
-      replace({ ...pattern, palette, testStitched: false });
+      replace_({ ...pattern, palette, testStitched: false });
       setActiveColor(index);
       setNotice(`Now using DMC ${thread.code} ${thread.name} throughout the chart.`);
     }
@@ -1127,7 +1190,10 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
 
   // A selection only applies while it fits the current chart.
   const activeSelection = pattern && selection && selection.x + selection.w <= pattern.width && selection.y + selection.h <= pattern.height ? selection : null;
+  // Hand edits never touch the border: its squares are put back (lib/cross-border lockBorder).
+  const locked = (next: Pattern) => (border && pattern && hasBorder(pattern, border) ? lockBorder(next, border) : next);
   function commitCells(cells: number[]) {
+    if (pattern) cells = locked({ ...pattern, cells }).cells;
     dispatch({ type: "commit", cells });
     setSaved(false);
   }
@@ -1168,13 +1234,13 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     if (to === from) return;
     const { x, y, w, h } = activeSelection, cells = [...pattern.cells];
     for (let row = y; row < y + h; row++) for (let col = x; col < x + w; col++) { const i = row * pattern.width + col; if (cells[i] === from) cells[i] = to; }
-    dispatch({ type: "replace", pattern: { ...pattern, palette, cells, testStitched: false } });
+    dispatch({ type: "replace", pattern: locked({ ...pattern, palette, cells, testStitched: false }) });
     setSaved(false);
     setNotice(`Changed to DMC ${thread.code} in the selection. Undo restores it.`);
   }
   function stitchTypeSelection(half: boolean) {
     if (!pattern || !activeSelection) return;
-    dispatch({ type: "replace", pattern: setStitchType(pattern, activeSelection, half) });
+    dispatch({ type: "replace", pattern: locked(setStitchType(pattern, activeSelection, half)) });
     setSaved(false);
     setNotice(`Selection worked in ${half ? "half stitches" : "full crosses"}. Undo restores it.`);
   }
@@ -1188,15 +1254,17 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     setFloating({ clip, source: from.source, scale, cut: from.cut, overlay: true, left: from.left + Math.round((from.clip.w - clip.w) / 2), top: from.top + Math.round((from.clip.h - clip.h) / 2) });
     if (!floating) setNotice(`Resizing. Use − / + to set the size, drag it into place, then press Enter or Paste.`);
   }
-  // Picks up the whole design as a resizable copy (Select tool), to shrink and move it, e.g. to make room for text.
-  function resizeDesign() {
-    if (!pattern) return;
-    const b = designBounds(pattern);
-    if (!b) return;
-    const area = { x: b.left, y: b.top, w: b.right - b.left + 1, h: b.bottom - b.top + 1 }, source = copyRect(pattern.cells, pattern.width, area), clip = scaleClip(source, 0.9);
-    setTool("select"); setSelection(null);
-    setFloating({ clip, source, scale: 0.9, cut: area, overlay: true, left: area.x + Math.round((area.w - clip.w) / 2), top: area.y });
-    setNotice("Design picked up at 90%. Drag its orange corner to resize, drag inside to move, then press Enter or Paste. Keep it inside the dashed chart area.");
+  // Text tool: pastes the text straight into a corner or edge centre, inside the border if there is one (Stamp + caption:
+  // the bottom row is centred in the caption strip). Space from the edge: about 7% of the chart, at least 3 squares.
+  function placeText(v: "top" | "bottom", h: "left" | "center" | "right") {
+    if (!pattern || !floating?.overlay) return;
+    const { clip } = floating, W = pattern.width, H = pattern.height, on = border && hasBorder(pattern, border) ? border : null, g = on?.grow ?? 0;
+    const pad = Math.max(3, Math.round(Math.min(W - 2 * g, H - 2 * g) * 0.07));
+    const left = h === "left" ? g + pad : h === "right" ? W - g - pad - clip.w : Math.floor((W - clip.w) / 2);
+    const top = v === "top" ? g + pad : on?.extra ? H - g - on.extra + Math.floor((on.extra - clip.h) / 2) : H - g - pad - clip.h;
+    commitCells(pasteClip(pattern.cells, W, H, clip, Math.max(0, left), Math.max(0, top), true));
+    setFloating(null);
+    setNotice(`Text placed ${v} ${h === "center" ? "centre" : h}. Undo removes it.`);
   }
   function pasteFloating() {
     if (!pattern || !floating) return;
@@ -1251,12 +1319,12 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       try {
         const mask = await fontTextMask(textTool.text, TEXT_FONTS.find(f => f.id === textTool.fontId) ?? TEXT_FONTS[0], textTool);
         if (!live || !mask.width) return;
-        const color = Math.min(activeColor, p.palette.length - 1), clip = { w: mask.width, h: mask.height, cells: Array.from(mask.mask, b => b ? color : -1) };
+        const color = ensureThread(p, textTool.thread), clip = { w: mask.width, h: mask.height, cells: Array.from(mask.mask, b => b ? color : -1) };
         setFloating(f => f?.overlay && !f.source ? { ...f, clip } : { clip, overlay: true, left: Math.floor((p.width - clip.w) / 2), top: Math.floor((p.height - clip.h) / 2) });
       } catch (e) { if (live) setError(message(e)); }
     }, 120);
     return () => { live = false; clearTimeout(timer); };
-  }, [tool, textTool, activeColor, textPlacement]);
+  }, [tool, textTool, textPlacement]);
 
   // The PDF name: the short SEO subject plus the frame size ("Blue Hair Boy - 5x7"). Uses a current SEO title when there
   // is one, else asks the model to name a small preview.
@@ -1288,7 +1356,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
   }
 
   return (
-    <div className={expanded ? "fixed inset-0 z-[60] flex h-dvh flex-col overflow-hidden bg-page" : "flex min-h-full flex-col lg:h-full"}>
+    <div className={expanded ? "fixed inset-0 z-[60] flex h-dvh flex-col overflow-clip bg-page" : "flex min-h-full flex-col lg:h-full"}>
       <a className="fixed -top-16 left-5 z-50 bg-card p-3 text-sm text-primary focus:top-2.5" href="#pattern-workspace">
         Skip to stitch editor
       </a>
@@ -1407,7 +1475,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
                   <FabricCountInput id="size-fabric" className={CHIP} style={{ width: "4em", flex: "none" }} value={pendingFabric ?? pattern?.fabricCount ?? 14} disabled={!pattern} onCommit={fabricCount => { setPendingFabric(fabricCount); setSizeState("pending"); }} />
                   <span>count</span>
                 </div>
-                {(["hoop", "qsnap", "frame"] as const).map(kind => (
+                {(["hoop", "frame"] as const).map(kind => (
                   <div key={kind} className={PRESET_ROW} aria-label={`${DISPLAY_NAMES[kind]} it will be displayed in`}>
                     <span>{DISPLAY_NAMES[kind]}</span>
                     {FRAME_PRESETS.filter(f => f.kind === kind).map(f => (
@@ -1419,10 +1487,9 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
                   </div>
                 ))}
                 <div className={PRESET_ROW}>
-                  <select className={SELECT_CHIP} aria-label="Custom frame, hoop or Q-Snap" disabled={!ready} value={customDisplay.kind} onChange={e => selectCustom({ ...customDisplay, kind: e.target.value as DisplayKind })}>
+                  <select className={SELECT_CHIP} aria-label="Custom frame or hoop" disabled={!ready} value={customDisplay.kind} onChange={e => selectCustom({ ...customDisplay, kind: e.target.value as DisplayKind })}>
                     <option value="frame">Frame</option>
                     <option value="hoop">Hoop</option>
-                    <option value="qsnap">Q-Snap</option>
                   </select>
                   <input type="number" min={fromInches(2, measurementUnit)} step="any" placeholder={customDisplay.kind === "hoop" ? `Ø ${measurementUnit}` : "W"} className={CHIP} disabled={!ready} value={customDisplay.width} onChange={e => selectCustom({ ...customDisplay, width: e.target.value })} aria-label={customDisplay.kind === "hoop" ? `Hoop size in ${unitName}` : `Custom width in ${unitName}`} />
                   {customDisplay.kind !== "hoop" && <>×<input type="number" min={fromInches(2, measurementUnit)} step="any" placeholder="H" className={CHIP} disabled={!ready} value={customDisplay.height} onChange={e => selectCustom({ ...customDisplay, height: e.target.value })} aria-label={`Custom height in ${unitName}`} /></>}
@@ -1642,6 +1709,36 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
               </div>
             </div>
           </ToolPanel>
+          {(() => {
+            const onChart = border && pattern && hasBorder(pattern, border) ? border : null;
+            return (
+              <ToolPanel title="Border" meta={onChart ? CROSS_STYLES.find(f => f.id === onChart.style)?.label : "None"}>
+                <div className="flex items-center justify-between text-sm font-medium">
+                  <label htmlFor="border-width">Band width (stitches)</label>
+                  <input id="border-width" type="number" min={1} max={20} className={CHIP} value={borderWidth} disabled={!ready}
+                    onChange={e => setBorderWidth(Math.max(1, Math.min(20, Number(e.target.value) || 1)))}
+                    onBlur={() => { if (onChart && onChart.width !== borderWidth) applyBorder(onChart.style); }} />
+                </div>
+                <label className="flex items-center justify-between text-sm font-medium">
+                  <span>Space around the design</span>
+                  <Switch checked={borderPad} disabled={!ready} onCheckedChange={(pad: boolean) => { setBorderPad(pad); if (onChart) applyBorder(onChart.style, { pad }); }} aria-label="Space between border and design" />
+                </label>
+                <div className="grid gap-1 text-sm font-medium">Colour
+                  <ThreadSwatches label="Border colour" value={borderThread} threads={pattern?.palette ?? []} disabled={!ready} onChange={thread => { setBorderThread(thread); if (onChart) applyBorder(onChart.style, { thread }); }} />
+                </div>
+                <div className="grid grid-cols-3 gap-2" role="group" aria-label="Border style">
+                  {CROSS_STYLES.map(f => (
+                    <button key={f.id} type="button" title={f.blurb} aria-pressed={onChart?.style === f.id} disabled={!ready || !pattern || Boolean(busy)} onClick={() => applyBorder(f.id)}
+                      className={`grid justify-items-center gap-1 rounded-control border p-1.5 text-center text-xs disabled:opacity-50 ${choice(onChart?.style === f.id)}`}>
+                      <BorderSwatch style={f.id} />{f.label}
+                    </button>
+                  ))}
+                </div>
+                <Button variant="outline" size="sm" disabled={!onChart || Boolean(busy)} onClick={takeOffBorder}>Remove border</Button>
+                <p className="text-sm text-muted-foreground">The chart grows by the border, so the design is never cut. Space off: the border sits right against the stitches. Size and colour changes keep it.</p>
+              </ToolPanel>
+            );
+          })()}
           {/* Hidden for now; strands and notes still save with the pattern (fabric is set in Fabric & finished size). */}
           <Disclosure hidden variant="frame" summary="Fabric & notes">
             <div className="flex flex-col gap-4 pt-5">
@@ -1777,8 +1874,8 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
                 </Button>
               </CanvasToolbar>
               {pattern && tool === "text" ? (
-                <TextToolPanel value={textTool} onChange={setTextTool} placed={Boolean(floating?.overlay)} onPlaceAgain={() => setTextPlacement(n => n + 1)} onResizeDesign={resizeDesign}
-                  colorHex={chartHex(pattern.palette[Math.min(activeColor, pattern.palette.length - 1)])} disabled={Boolean(processing)} />
+                <TextToolPanel value={textTool} onChange={setTextTool} placed={Boolean(floating?.overlay)} onPlaceAt={placeText} onPlaceAgain={() => setTextPlacement(n => n + 1)}
+                  threads={pattern.palette} disabled={Boolean(processing)} />
               ) : null}
               {pattern ? (
                 <StitchCanvas
@@ -1802,10 +1899,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
                   brush={brush}
                   color={Math.min(activeColor, pattern.palette.length - 1)}
                   fitKey={`${pattern.width}x${pattern.height}-${viewKey}`}
-                  onCommit={cells => {
-                    dispatch({ type: "commit", cells });
-                    setSaved(false);
-                  }}
+                  onCommit={commitCells}
                   onPick={c => {
                     setActiveColor(c);
                     setTool("paint");
@@ -1859,10 +1953,6 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
                 </div>
           </ToolPanel>
           <ToolPanel title="Export">
-            <label className="flex items-center gap-2 text-base">
-              <input type="checkbox" checked={customListing} disabled={Boolean(processing)} onChange={e => setCustomListing(e.target.checked)} />
-              Custom listing (made from the customer&apos;s photo)
-            </label>
             <p className="text-base text-muted-foreground">{customListing ? "Zip photos: the 3 covers, mockups, infographics and the custom order guide." : designs.length > 1 ? "Zip photos: bundle AI photo, mockups, infographics and the one-zip order guide." : "Zip photos: AI hero, mockups, infographics and the instant-download order guide."}</p>
             <Button fullWidth disabled={!listingReady || Boolean(processing)} onClick={exportAll}>
               <Download />

@@ -43,7 +43,7 @@ test("border presets: every style, any size, chart grows and the design is untou
       assert.equal(p.width - W, p.height - H, `${id} ${W}x${H} grows evenly`);
       assert.ok(g >= 3);
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (base.cells[y * W + x] === 0) assert.equal(p.cells[(y + g) * p.width + x + g], 0, "design stitch kept");
-      for (let x = 0; x < p.width; x++) assert.equal(p.cells[x], 0, `${id}: outer band is the border colour`);
+      if (id !== "sawtooth-out") for (let x = 0; x < p.width; x++) assert.equal(p.cells[x], 0, `${id}: outer band is the border colour`); // its teeth are outermost
       if (W >= 40) assert.equal(backgroundColour(p), 1, `${id} ${W}x${H}: background stays the commonest colour`);
     }
   }

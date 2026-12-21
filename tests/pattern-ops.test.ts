@@ -67,7 +67,7 @@ test("recolor merges several threads, smooth removes speckle but keeps protected
   for (let y = 2; y <= 8; y++) assert.equal(at(lit, 10, y), "310");
   assert.deepEqual([9, 10, 11].map(x => at(lit, x, 8)), ["310", "310", "310"]);
   assert.throws(() => applyOps(wide, [{ op: "text", text: "WIDE TEXT", at: [1, 1], thread: "310" }]), /outside the chart/);
-  assert.throws(() => applyOps(wide, [{ op: "text", text: "a", at: [1, 1], thread: "310", font: "3x5" }]), /no "a"/);
+  assert.throws(() => applyOps(wide, [{ op: "text", text: "%", at: [1, 1], thread: "310", font: "3x5" }]), /no "%"/);
 });
 
 test("5x7 text keeps lowercase letters distinct from capitals", () => {

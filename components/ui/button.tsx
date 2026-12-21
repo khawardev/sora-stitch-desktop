@@ -13,7 +13,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "glass-ink transition-[filter,opacity] hover:brightness-110 active:brightness-95 dark:hover:brightness-[1.03]",
+        default: "glass-ink transition-[filter,opacity] hover:brightness-[1.7] active:brightness-125 dark:hover:brightness-[0.88] dark:active:brightness-[0.8]",
         destructive: "bg-destructive text-white shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive/40",
         secondary: "bg-secondary text-secondary-foreground hover:bg-secondary-hover",
         outline: "border border-border bg-panel shadow-[0_1px_2px_rgb(0_0_0/.05)] hover:bg-panel-hover active:bg-press",
@@ -22,7 +22,7 @@ const buttonVariants = cva(
         // Quiet remove/delete action in rows and toolbars.
         "destructive-ghost": "text-destructive hover:bg-destructive/10 focus-visible:ring-destructive/40",
         // The one main action (Loop: ink button). Kept as its own name so call sites still read as the hero action.
-        brand: "glass-ink transition-[filter,opacity] hover:brightness-110 active:brightness-95 dark:hover:brightness-[1.03]",
+        brand: "glass-ink transition-[filter,opacity] hover:brightness-[1.7] active:brightness-125 dark:hover:brightness-[0.88] dark:active:brightness-[0.8]",
         // Ink pill (the dark nav capsule and "Create" buttons in the references).
         ink: "bg-foreground text-background hover:bg-foreground/90",
         // Link inside the fixed deep-teal nav capsule on public pages.

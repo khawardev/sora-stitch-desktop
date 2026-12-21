@@ -244,8 +244,42 @@ function setupUpdates() {
 // Menu item: open the Updates page and check now.
 function openUpdates() { go('/updates'); checkUpdates(); }
 
-// Downloads to a file, resuming after Wi-Fi blips, with progress on the Dock / taskbar icon.
+// Downloads in 8 parallel byte ranges: GitHub's storage throttles each connection, so one stream crawled (185 MB in
+// 15+ min). Each part resumes on its own after Wi-Fi blips; progress shows on the Dock / taskbar icon.
 async function download(getUrl, file) {
+  const PARTS = 8, url = await getUrl();
+  const probe = await net.fetch(url, { headers: { Range: 'bytes=0-0' } });
+  const total = probe.status === 206 ? +((probe.headers.get('content-range') || '').split('/')[1]) || 0 : 0;
+  await probe.body?.cancel().catch(() => {});
+  if (!total) return downloadStream(getUrl, file); // no range support: one stream, as before
+  const fh = await fs.promises.open(file, 'w'), ctrl = new AbortController(), size = Math.ceil(total / PARTS);
+  let got = 0;
+  const part = async (start, end) => {
+    for (let tries = 1; ; tries++) {
+      try {
+        const r = await net.fetch(tries === 1 ? url : await getUrl(), { headers: { Range: `bytes=${start}-${end}` }, signal: ctrl.signal });
+        if (r.status !== 206) throw new Error(`download failed (${r.status})`);
+        for await (const chunk of r.body) {
+          await fh.write(chunk, 0, chunk.length, start);
+          start += chunk.length; got += chunk.length;
+          const pct = Math.round(got / total * 100);
+          if (upd.progress !== pct) { win?.setProgressBar(got / total); setUpd({ progress: pct }); }
+        }
+        if (start > end) return;
+        throw new Error('download cut short');
+      } catch (err) {
+        if (ctrl.signal.aborted || tries >= 5) throw err;
+        await new Promise(res => setTimeout(res, 2000 * tries));
+      }
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: PARTS }, (_, i) => i * size).filter(s => s < total).map(s => part(s, Math.min(total, s + size) - 1)));
+  } catch (err) { ctrl.abort(); throw err; }
+  finally { await fh.close(); win?.setProgressBar(-1); }
+}
+
+async function downloadStream(getUrl, file) {
   const out = fs.createWriteStream(file);
   let got = 0, total = 0;
   for (let tries = 1; ; tries++) {

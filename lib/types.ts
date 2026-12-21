@@ -63,16 +63,15 @@ export function fitCanvas(width: number, height?: number, aspect?: number): { wi
 }
 export const DEFAULT_SETTINGS: ConversionSettings = {width:36,colors:2,crop:false,removeBackground:false,coverage:0.08,autoColors:true,outlineBoost:0,sampling:"auto",dithering:"auto"};
 // What the editor (and the MCP, to give the same chart) starts from: a fixed 32-thread palette, OKLab colour distance,
-// classic Floyd-Steinberg on photos and at most 8 two-thread blends (artwork is never dithered; the tuned styles start at 65% strength). Uploads keep this thread count instead of choosing colours automatically.
+// no dithering by default (owner's choice; pick a style in Colour matching) and at most 8 two-thread blends (artwork is never dithered; the tuned styles start at 65% strength). Uploads keep this thread count instead of choosing colours automatically.
 // richness 0: exact artwork colours by default (the owner's choice); raise it for a richer, shop-photo look.
-export const EDITOR_SETTINGS: ConversionSettings = { ...DEFAULT_SETTINGS, colors: 32, autoColors: false, colorDistance: "oklab", dithering: "classic", ditherStrength: 0.5, richness: 0, maxBlends: 8 };
+export const EDITOR_SETTINGS: ConversionSettings = { ...DEFAULT_SETTINGS, colors: 32, autoColors: false, colorDistance: "oklab", dithering: "none", ditherStrength: 0.5, richness: 0, maxBlends: 8 };
 // Finished-size presets in inches (width × height), offered in the editor sidebar and as create_pattern's finishedSize.
 export const FINISHED_SIZES = { "5x7": [5, 7], "8x10": [8, 10], "10x14": [10, 14], "12x18": [12, 18] } as const;
 // Display presets: the hoop, Q-Snap or frame (inches) the finished piece goes in. Always width × height (5×7 = 5 wide, 7 tall).
 export type DisplayKind = "frame" | "hoop" | "qsnap";
 export const FRAME_PRESETS: readonly { label: string; kind: DisplayKind; width: number; height: number }[] = [
   ...[4, 5, 6, 7, 8, 10].map(d => ({ label: `${d}"`, kind: "hoop" as const, width: d, height: d })),
-  ...[8, 11].map(d => ({ label: `${d}×${d}`, kind: "qsnap" as const, width: d, height: d })),
   ...([[5, 7], [8, 10], [11, 14], [12, 12], [16, 20]] as const).map(([w, h]) => ({ label: `${w}×${h}`, kind: "frame" as const, width: w, height: h })),
 ];
 // Finished design size (inches) for a frame, hoop or Q-Snap: a frame leaves ½ inch in total for its edge; a hoop holds a round

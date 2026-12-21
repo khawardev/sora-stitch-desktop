@@ -107,11 +107,11 @@
   --primary: #111111;
   --primary-foreground: #FFFFFF;
   --secondary: #F0F0EE;
-  --secondary-hover: #E8E8E5;
+  --secondary-hover: #E2E2DE;
   --secondary-foreground: #111111;
   --muted: #F5F5F4;
   --muted-foreground: #6F6F6B;
-  --accent: #F2F2F0;
+  --accent: #EBEBE8;
   --accent-foreground: #111111;
   --destructive: #DC2626;
   --destructive-foreground: #FFFFFF;
@@ -143,10 +143,10 @@
   --glass-a: #3A3A38; --glass-b: #161616; --glass-c: #262624;
   --glass-top: rgb(255 255 255 / .18); --glass-floor: rgb(0 0 0 / .35); --glass-rim: rgb(0 0 0 / .7); --glass-drop: rgb(0 0 0 / .45);
   --panel: #FFFFFF;
-  --panel-hover: #FAFAF9;
+  --panel-hover: #EFEFEC;
   /* Loop's sidebar rows: hover and current share one wash; press is a shade darker; faint is the quietest text. */
-  --chip-hover: rgb(0 0 0 / .045);
-  --press: rgb(0 0 0 / .08);
+  --chip-hover: rgb(0 0 0 / .07);
+  --press: rgb(0 0 0 / .11);
   --faint: #A3A39E;
   --shadow-panel: 0 1px 2px 0 rgb(0 0 0 / .06), 0 0 0 1px rgb(0 0 0 / .09);
   --shadow-frame: 0 0 0 1px rgb(0 0 0 / .06), 0 16px 48px rgb(0 0 0 / .14);
@@ -168,11 +168,11 @@
   --primary: #FAFAFA;
   --primary-foreground: #111111;
   --secondary: #2E2E2E;
-  --secondary-hover: #353535;
+  --secondary-hover: #3C3C3C;
   --secondary-foreground: #EDEDED;
   --muted: #2A2A2A;
   --muted-foreground: #8F8F8F;
-  --accent: #2A2A2A;
+  --accent: #333333;
   --accent-foreground: #EDEDED;
   --destructive: #F05252;
   --destructive-foreground: #FFFFFF;
@@ -195,9 +195,9 @@
   --glass-a: #FFFFFF; --glass-b: #E4E4E1; --glass-c: #F2F2F0;
   --glass-top: rgb(255 255 255 / .9); --glass-floor: rgb(0 0 0 / .14); --glass-rim: rgb(255 255 255 / .3); --glass-drop: rgb(0 0 0 / .6);
   --panel: #242424;
-  --panel-hover: #2A2A2A;
-  --chip-hover: rgb(255 255 255 / .05);
-  --press: rgb(255 255 255 / .09);
+  --panel-hover: #323232;
+  --chip-hover: rgb(255 255 255 / .08);
+  --press: rgb(255 255 255 / .12);
   --faint: #6B6B6B;
   --shadow-panel: 0 1px 2px 0 rgb(0 0 0 / .45), 0 0 0 1px rgb(255 255 255 / .09);
   --shadow-frame: 0 0 0 1px rgb(255 255 255 / .07), 0 16px 48px rgb(0 0 0 / .5);

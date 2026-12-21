@@ -207,11 +207,11 @@ test("a soft greige wall matches a neutral greige thread, never pink 3861 Cocoa 
   assert.ok(["414","647","646","3023","3022","452"].includes(p.palette[0].code),`got ${p.palette[0].code}`);
 });
 
-test("editor-default photo dithering keeps skin and a navy suit their own colours (blurred ΔE00, 24 and 32 threads)", () => {
+test("classic photo dithering keeps skin and a navy suit their own colours (blurred ΔE00, 24 and 32 threads)", () => {
   // Warm face on a navy field under a pale sky. Classic dithering matched by plain RGB distance scattered off-hue threads: 4.2 / 2.3.
   const card=image(240,240,(x,y)=>{const r=Math.hypot(x-120,y-110);return y<40?[205+y/4,208+y/4,212,255]:r<70?[200-r*.6,150-r*.6,120-r*.5,255]:[25+x/30,30+y/40,58+x/20,255];});
   for(const [colors,max] of [[24,3],[32,2.1]]){
-    const p=convertPixels(card,{...EDITOR_SETTINGS,width:60,colors,sampling:"photo"}),W=p.width,H=p.height,k=240/W;
+    const p=convertPixels(card,{...EDITOR_SETTINGS,dithering:"classic",width:60,colors,sampling:"photo"}),W=p.width,H=p.height,k=240/W;
     const src=(x:number,y:number)=>{const i=(Math.floor((y+.5)*k)*240+Math.floor((x+.5)*k))*4;return [...card.data.slice(i,i+3)];};
     const blur=(get:(x:number,y:number)=>number[],x:number,y:number)=>{const s=[0,0,0];let n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=W||yy>=H)continue;get(xx,yy).forEach((v,c)=>s[c]+=v);n++;}return s.map(v=>v/n);};
     let sum=0;for(let y=0;y<H;y++)for(let x=0;x<W;x++)sum+=deltaE00(rgbToLab(blur(src,x,y)),rgbToLab(blur((xx,yy)=>p.palette[p.cells[yy*W+xx]].rgb,x,y)));

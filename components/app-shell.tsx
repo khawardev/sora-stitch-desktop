@@ -40,8 +40,9 @@ export function AppShell({ user, patterns, children }: { user: ShellUser; patter
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+  // overflow-clip, not hidden: a focus or scrollIntoView can scroll a hidden box, shifting the whole app with no way back.
   return (
-    <div className="flex h-dvh bg-app text-foreground select-none">
+    <div className="flex h-dvh overflow-clip bg-app text-foreground select-none">
       <aside data-drag aria-label="Sidebar" aria-hidden={hidden}
         className={cn("flex w-[244px] flex-none flex-col overflow-hidden pr-2 pb-2 pl-2.5 transition-[width,padding,opacity] duration-200 ease-out", hidden && "pointer-events-none w-0 px-0 opacity-0")}>
         <div className="flex min-h-0 min-w-[226px] flex-1 flex-col">
@@ -84,7 +85,7 @@ function TopRow({ onToggle }: { onToggle: () => void }) {
 }
 
 const rowClass = (on: boolean) => cn(
-  "group/row relative flex h-9 w-full flex-none cursor-pointer items-center gap-2.5 rounded-control px-2 text-left text-[14.5px] leading-5 font-medium tracking-[-0.018em] text-muted-foreground hover:bg-chip-hover hover:text-foreground active:bg-press",
+  "group/row relative flex h-9 w-full flex-none cursor-pointer items-center gap-2.5 rounded-control px-2 text-left text-[15px] leading-5 font-semibold tracking-[-0.03em] text-muted-foreground hover:bg-chip-hover hover:text-foreground active:bg-press",
   on && "bg-chip-hover text-foreground",
 );
 const Count = ({ n }: { n: number }) => (n ? <span className="w-[22px] flex-none text-center text-xs text-muted-foreground tabular-nums">{n}</span> : null);
@@ -173,9 +174,12 @@ function Sidebar({ user, patterns }: { user: ShellUser; patterns: number }) {
         })}
         {q && !tools.length && <div className="flex h-9 items-center px-2 text-muted-foreground">No matches</div>}
       </nav>
-      <div className="flex flex-col gap-1 pt-2">
-        <ShopSwitcher user={user} />
-        <div className="[&>button]:w-full [&>button]:justify-start [&>button]:font-normal"><ImageModelMenu /></div>
+      {/* Same row text as the nav above (card-title style); the top border sets it apart from the nav list. */}
+      <div className="-mr-2 -ml-2.5 flex flex-col gap-1 border-t border-border pt-2 pr-2 pl-2.5">
+        <div className="flex flex-col gap-1 [&>button]:w-full [&>button]:justify-start [&>button]:text-[15px] [&>button]:font-semibold [&>button]:tracking-[-0.03em]">
+          <ShopSwitcher user={user} />
+          <ImageModelMenu />
+        </div>
         <div className="flex items-center justify-between gap-1"><UpdatesPill /><ThemeSwitch /></div>
       </div>
     </>

@@ -22,7 +22,9 @@ const toolLayoutVariants = cva("flex min-h-full flex-col lg:grid", {
       // Same, workspace first (2/3) with a gallery column on the right (1/3): Ideas.
       pageAside: PAGE + " lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
     },
-    fill: { true: "lg:h-full lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden", false: "" },
+    // overflow-clip: a focused field or scrollIntoView could scroll a hidden box. contain:paint: the side columns' long
+    // content otherwise still counted toward the page's scroll height, so a wheel flick scrolled the whole editor away.
+    fill: { true: "lg:h-full lg:grid-rows-[minmax(0,1fr)] lg:overflow-clip lg:[contain:paint]", false: "" },
   },
   defaultVariants: { columns: "two", fill: false },
 });
@@ -63,7 +65,7 @@ export function ToolDisclosure({ title, children, open }: { title: string; child
 
 /** The main column. `canvas` drops the padding to a thin gutter so a canvas gets the room. */
 export function ToolWorkspace({ canvas, className, ...props }: React.ComponentProps<"section"> & { canvas?: boolean }) {
-  return <section className={cn("flex min-h-0 min-w-0 flex-col gap-5 lg:overflow-y-auto", canvas ? "relative p-2" : "mx-auto w-full max-w-[784px] p-4 min-[1000px]:p-8", className)} {...props} />;
+  return <section className={cn("flex min-h-0 min-w-0 flex-col gap-5 lg:overflow-y-auto", canvas ? "relative p-2 lg:px-5" : "mx-auto w-full max-w-[784px] p-4 min-[1000px]:p-8", className)} {...props} />;
 }
 
 /** Title and one line at the top of a workspace, actions on the right. */

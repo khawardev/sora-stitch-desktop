@@ -19,7 +19,7 @@ export type TextFont = { id: string; label: string; family?: string; weight?: nu
 const font = (id: string, label: string, f: { style: { fontFamily: string; fontWeight?: number } }): TextFont => ({ id, label, family: f.style.fontFamily, weight: f.style.fontWeight ?? 400 });
 export const TEXT_FONTS: TextFont[] = [
   { id: "pixel5", label: "Pixel 5×7 (crisp, small)", pixel: "5x7" },
-  { id: "pixel3", label: "Pixel 3×5 (numbers & dates only)", pixel: "3x5" },
+  { id: "pixel3", label: "Pixel 3×5 (tiny, capitals)", pixel: "3x5" },
   font("slab", "Roboto Slab", slab),
   font("playfair", "Playfair Display", playfair),
   font("montserrat", "Montserrat", montserrat),
@@ -39,7 +39,9 @@ export type TextOptions = { height: number; thickness: number; letterSpacing: nu
 // used instead: it is designed square by square and stays legible.
 export const MIN_OUTLINE_HEIGHT = 10;
 export async function fontTextMask(text: string, font: TextFont, o: TextOptions): Promise<TextMask> {
-  if (!font.pixel && o.height < MIN_OUTLINE_HEIGHT) font = TEXT_FONTS[0];
+  // Under 7 squares only the 3×5 pixel font fits; under MIN_OUTLINE_HEIGHT outline fonts become the 5×7 pixel font.
+  if (o.height < 7) font = TEXT_FONTS[1];
+  else if (!font.pixel && o.height < MIN_OUTLINE_HEIGHT) font = TEXT_FONTS[0];
   if (font.pixel) {
     const rows = font.pixel === "3x5" ? 5 : 7;
     return pixelTextMask(text, font.pixel === "3x5" ? FONT_3X5 : FONT_5X7, rows, Math.max(1, Math.round(o.height / rows)), 1 + o.letterSpacing, o.lineSpacing);

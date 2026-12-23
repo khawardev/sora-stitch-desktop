@@ -20,7 +20,7 @@ type Tool = (typeof TOOLS)[number]["id"];
 const MAX_BRUSH = 5, MAX_ZOOM = 5;
 
 // Large view of one colour-mystery picture; painting cells changes the puzzle, its key and its solution.
-export function ColorCellEditor({ title, src, grid, edited, onChange, onReset, onClose }: { title: string; src: string; grid: ColorGrid; edited: boolean; onChange: (g: ColorGrid) => void; onReset: () => void; onClose: () => void }) {
+export function ColorCellEditor({ title, src, grid, edited, blackDone, onChange, onReset, onClose }: { title: string; src: string; grid: ColorGrid; edited: boolean; blackDone?: boolean; onChange: (g: ColorGrid) => void; onReset: () => void; onClose: () => void }) {
   const stroke = useRef<number[] | null>(null), last = useRef({ x: 0, y: 0 }), stage = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<keyof typeof VIEWS>("edit"), [tool, setTool] = useState<Tool>("paint"), [brush, setBrush] = useState(1), [zoom, setZoom] = useState(1);
   const [color, setColor] = useState(0), [past, setPast] = useState<number[][]>([]), [future, setFuture] = useState<number[][]>([]);
@@ -112,16 +112,16 @@ export function ColorCellEditor({ title, src, grid, edited, onChange, onReset, o
       <div ref={stage} className="grid h-[64dvh] overflow-auto rounded-control bg-black p-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {view === "source" ? <img src={src} alt="Original picture" className="m-auto max-h-full max-w-full" />
-          : <GridCanvas grid={live ? { ...grid, cells: live } : grid} codes={view === "puzzle"} zoom={zoom} label={`${VIEWS[view]} of ${title}`} className={`m-auto touch-none ${tool === "pan" ? "cursor-grab" : "cursor-crosshair"}`} onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up} onZoom={k => zoomTo(zoom * k)} />}
+          : <GridCanvas grid={live ? { ...grid, cells: live } : grid} codes={view === "puzzle"} blackDone={blackDone} zoom={zoom} label={`${VIEWS[view]} of ${title}`} className={`m-auto touch-none ${tool === "pan" ? "cursor-grab" : "cursor-crosshair"}`} onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up} onZoom={k => zoomTo(zoom * k)} />}
       </div>
       <div className="grid max-h-[64dvh] content-start overflow-y-auto" aria-label="Colours">{[-1, ...stats.used].map(swatch)}<p className="px-1 pt-3 pb-1 text-sm text-muted-foreground">Not in this picture</p>{unused.map(swatch)}</div>
     </div>
   </Dialog>;
 }
 
-type CanvasProps = { grid: ColorGrid; codes: boolean; zoom: number; label: string; className: string; onZoom: (k: number) => void } & Record<"onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel", (e: PointerEvent<HTMLCanvasElement>) => void>;
+type CanvasProps = { grid: ColorGrid; codes: boolean; blackDone?: boolean; zoom: number; label: string; className: string; onZoom: (k: number) => void } & Record<"onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel", (e: PointerEvent<HTMLCanvasElement>) => void>;
 // Its own component so it draws when it mounts: the dialog's portal mounts after the editor's effects have run.
-function GridCanvas({ grid, codes, zoom, label, onZoom, ...props }: CanvasProps) {
+function GridCanvas({ grid, codes, blackDone, zoom, label, onZoom, ...props }: CanvasProps) {
   const canvas = useRef<HTMLCanvasElement>(null), wheel = useRef(onZoom), span = useMemo(() => gridSpan(grid), [grid]);
   useEffect(() => { wheel.current = onZoom; });
   useEffect(() => { // Pinch or Ctrl + wheel zooms; plain scrolling moves the picture. React's own wheel listener can't stop the page zooming.
@@ -131,7 +131,7 @@ function GridCanvas({ grid, codes, zoom, label, onZoom, ...props }: CanvasProps)
   useEffect(() => {
     const c = canvas.current!, width = Math.round(1000 * Math.min(3, Math.max(1, zoom))), pitch = width / span.w;
     c.width = width; c.height = Math.round(span.h * pitch);
-    paintGrid(c.getContext("2d")!, grid, pitch, { reveal: codes ? 2 : 0 });
-  }, [grid, codes, zoom, span]);
+    paintGrid(c.getContext("2d")!, grid, pitch, { reveal: codes ? 2 : 0, blackDone });
+  }, [grid, codes, blackDone, zoom, span]);
   return <canvas ref={canvas} role="img" aria-label={label} style={{ height: `calc((64dvh - 24px) * ${zoom})`, aspectRatio: `${span.w} / ${span.h}`, maxWidth: "none" }} {...props} />;
 }

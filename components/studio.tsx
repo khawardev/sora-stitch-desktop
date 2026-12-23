@@ -29,7 +29,7 @@ import { ConversionCancelled, convertAsync } from "@/lib/convert-async";
 import { analyzeArtwork, convertWithinBudget, photoImportSettings, refinedSettings, stitchCount } from "@/lib/auto-refine";
 import { fabricCountsWith, flossCodes, isFabricCount, halfThread, hoopSpan, isolatedCells, mergeRareColors, setStitchType, threadKey, patternStats, resizePattern, safeFilename, stitchesForInches, threadChanges, trimPattern, validatePattern } from "@/lib/pattern";
 import { HOOP_PAD, frameFit, validatePdfSettings } from "@/lib/pdf-settings";
-import { downloadBlob, loadImage, readFile } from "@/lib/image";
+import { announceDownload, downloadBlob, loadImage, readFile } from "@/lib/image";
 import { CANVAS_SURFACES, previewPng, type CanvasBackground, type ViewMode } from "@/lib/render";
 import { getStitchStyle, setStitchStyle, STITCH_STYLES, subscribeStitchStyle } from "@/lib/stitch-texture";
 import { fontTextMask, TEXT_FONTS } from "@/lib/text-fonts";
@@ -1143,6 +1143,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       a.href = data;
       a.download = safeFilename(pattern.title) + "-preview.png";
       a.click();
+      announceDownload(a.download);
       setNotice("Stitch preview ready. Check your downloads.");
     } catch (e) {
       setError(message(e));

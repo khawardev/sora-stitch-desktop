@@ -1,20 +1,20 @@
-import { cellPath, COLOR_DEFAULTS, COLORS, eachCell, gridSpan, imageToColor, neighbours, ROW, SHAPES, type ColorGrid, type Shape } from "./color-mosaic";
+import { cellPath, COLOR_DEFAULTS, COLORS, eachCell, gridSpan, imageToColor, neighbours, ROW, SHAPES, toColour, type ColorGrid, type Shape } from "./color-mosaic";
 import { FONT_5X7 } from "./pixel-font";
 import type { PixelBuffer } from "./types";
 
 // Front covers for the colour mystery book, painted from the book's own pictures. Everything is measured in inches × `u`
 // (pixels per inch). The canvas runs from the spine fold to the outside bleed; text stays inside `live`.
 export const COVER_DESIGNS = {
-  bright: "Bright", question: "Question mark", pencil: "Pencil reveal", shapes: "Four shapes", burst: "Burst", letters: "Letter tiles",
+  bright: "Bright", question: "Question mark", pencil: "Pencil reveal", shapes: "Four shapes", letters: "Letter tiles",
 } as const;
 export type CoverDesign = keyof typeof COVER_DESIGNS;
 // 3D objects for a numbered title (public/cover-props). Without them a cover paints the same, only plainer.
-export const PROPS = ["glass", "pencils", "mascot"] as const;
+export const PROPS = ["glass"] as const;
 export type Props = Partial<Record<(typeof PROPS)[number], CanvasImageSource & { width: number; height: number }>>;
-// `soft`: big rounded background squares in dim colours, and a strip of the palette along the top.
-export type CoverInput = { soft?: boolean; props?: Props; title: string; author: string; count: number; pictures: PixelBuffer[]; shapes: Shape[] };
+// `blackDone`: the book prints black cells black, so uncoloured cells never show a code for black.
+export type CoverInput = { blackDone?: boolean; props?: Props; title: string; author: string; count: number; pictures: PixelBuffer[]; shapes: Shape[] };
 export type Ctx = CanvasRenderingContext2D;
-export type Face = { ctx: Ctx; u: number; W: number; H: number; x0: number; x1: number; y0: number; y1: number; cx: number };
+export type Face = { ctx: Ctx; u: number; W: number; H: number; x0: number; x1: number; y0: number; y1: number; cx: number; blackDone?: boolean };
 const INK = "#07070a", FONT = "Manrope, sans-serif";
 export const css = (v: number) => v < 0 ? "#ffffff" : `rgb(${COLORS[v].rgb.join()})`;
 export const colour = (name: string) => css(COLORS.findIndex(c => c.name === name));
@@ -68,7 +68,7 @@ function sideBySide(f: Face, t: Numbered, y: number, accent: string, tiles: bool
   return y;
 }
 // The number in coded cells, the words in white, the last part one letter to a tile.
-function tileTitle(f: Face, t: Numbered, y: number, props?: Props) {
+function tileTitle(f: Face, t: Numbered, y: number) {
   const { ctx, u } = f, w = f.x1 - f.x0, p = .158 * u, down = 11, c = document.createElement("canvas"); c.width = 400; c.height = 60;
   const x = c.getContext("2d", { willReadFrequently: true })!, k = 30 / down, unit = 30 / CAP; line(x, t.number, 200, 45, unit, 400, { chunky: .1, spacing: .1 });
   const d = x.getImageData(0, 0, 400, 60).data, on: [number, number][] = [];
@@ -77,8 +77,6 @@ function tileTitle(f: Face, t: Numbered, y: number, props?: Props) {
   on.forEach(([q, r], i) => { const v = COLORS.findIndex(a => a.name === RAINBOW[Math.min(11, Math.floor((q - l) / cols * 12))]), X = x0 + (q - l + .5) * p, Y = y + (r - t0 + .5) * p, open = noise(i, 9) > .87; cell(ctx, "square", X, Y, p, open ? "#fff" : css(v)); if (open) coded(ctx, v, X, Y, p * 1.25, "#55555d"); });
   y += rowsN * p + .2 * u;
   const z = Math.min(.95 * u, fitSize(ctx, t.words, w, BIG)); y += z * CAP; line(ctx, t.words, f.cx, y, z, w * 1.01, BIG); y += .2 * u;
-  const side = (f.x1 - f.x0 - cols * p) / 4, mid = y - z * CAP - .4 * u - rowsN * p / 2;
-  prop(f, props?.mascot, f.x0 + side * .92, mid, 1.85); prop(f, props?.pencils, f.x1 - side * .86, mid, 1.6);
   if (!t.last) return y;
   const letters = [...t.last], step = Math.min(w / letters.length, 1.05 * u), kinds: Shape[] = ["square", "dot", "hexagon"];
   letters.forEach((a, i) => { if (a === " ") return; const X = f.cx + (i - (letters.length - 1) / 2) * step, Y = y + step / 2, v = COLORS.findIndex(q => q.name === RAINBOW[Math.round(i / Math.max(1, letters.length - 1) * 11)]), shape = kinds[i % 3]; cell(ctx, shape, X, Y, step * (shape === "hexagon" ? .92 : 1), css(v)); line(ctx, a, X, Y + step * .23, step * .62, step, { chunky: .1, fill: isDark(v) ? "#fff" : "#000" }); });
@@ -120,16 +118,17 @@ function lens(f: Face, glass: NonNullable<Props["glass"]>, g: ColorGrid, x0: num
   const { ctx, u } = f, k = tall * u / glass.height, lx = x + (LENS.x - glass.width / 2) * k * (flip ? -1 : 1), ly = y + (LENS.y - glass.height / 2) * k, rad = LENS.r * k, big = tall * .117 * u, reachOut = Math.ceil(rad / big) + 1;
   ctx.save(); ctx.beginPath(); ctx.arc(lx, ly, rad * 1.04, 0, 7); ctx.clip(); ctx.fillStyle = "#000"; ctx.fillRect(lx - rad * 2, ly - rad * 2, rad * 4, rad * 4);
   for (let q = -reachOut; q <= reachOut; q++) for (let c = -reachOut; c <= reachOut; c++) {
-    const gx = Math.floor((lx - x0) / p) + c, gy = Math.floor((ly - y0) / p) + q, v = g.cells[Math.max(0, Math.min(g.rows - 1, gy)) * g.cols + Math.max(0, Math.min(g.cols - 1, gx))], X = lx + c * big, Y = ly + q * big, done = c + q < 0;
+    const gx = Math.floor((lx - x0) / p) + c, gy = Math.floor((ly - y0) / p) + q, v = g.cells[Math.max(0, Math.min(g.rows - 1, gy)) * g.cols + Math.max(0, Math.min(g.cols - 1, gx))], X = lx + c * big, Y = ly + q * big, done = c + q < 0 || !toColour(v, f.blackDone);
     cell(ctx, "square", X, Y, big, done ? css(v) : "#fff"); coded(ctx, v, X, Y, big * 1.2, !done ? "#55555d" : isDark(v) ? "rgba(255,255,255,.85)" : "rgba(0,0,0,.65)");
   }
   ctx.restore(); prop(f, glass, x, y, tall, 0, flip);
 }
-// The author on a black band along the bottom, in the title's lettering.
+// The author on a black band along the bottom, in the title's lettering. A little above the middle: the trim can shift.
+const BAND = .72;
 function authorBand(f: Face, author: string) {
-  const { ctx, u } = f, name = author.toUpperCase(), h = .72 * u, z = Math.min(.33 * u, fitSize(ctx, name, (f.x1 - f.x0) * .85, BIG));
+  const { ctx, u } = f, name = author.toUpperCase(), h = BAND * u, z = Math.min(.33 * u, fitSize(ctx, name, (f.x1 - f.x0) * .85, BIG));
   ctx.fillStyle = "#000"; ctx.fillRect(0, f.H - h, f.W, h);
-  line(ctx, name, f.cx, f.H - h + (h - .125 * u) / 2 + z * CAP / 2, z, W_ANY, BIG);
+  line(ctx, name, f.cx, f.H - h + (h - .125 * u) / 2 + z * CAP / 2 - .05 * u, z, W_ANY, BIG);
 }
 
 // Title rows: a long first part ("HIDDEN PICTURE") stacks its words, so they stay readable on a thumbnail.
@@ -160,7 +159,6 @@ function pill(f: Face, s: string, cx: number, cy: number, size: number, fill: st
   ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(cx - w / 2, cy - h / 2, w, h, h / 2); ctx.fill();
   line(ctx, s, cx, cy + size * u * .36, size * u, w - size * u, { fill: ink });
 }
-function foot(f: Face, input: CoverInput, ink = "#fff") { if (input.author) line(f.ctx, input.author, f.cx, f.y1, .2 * f.u, f.x1 - f.x0, { fill: ink }); }
 
 // ---------- Pictures ----------
 const dims = (shape: Shape, cols: number, ratio: number): [number, number] => { const r = Math.max(3, Math.round(cols * ratio / ROW[shape])); return [cols, shape === "square" ? r : r | 1]; };
@@ -190,23 +188,15 @@ export function cell(ctx: Ctx, shape: Shape, x: number, y: number, p: number, fi
 export function coded(ctx: Ctx, v: number, x: number, y: number, p: number, fill: string) { if (v < 0) return; ctx.fillStyle = fill; ctx.font = `700 ${p * .5}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(COLORS[v].code, x, y + p * .03); }
 // Every cell of a grid whose top-left is at (x, y).
 export const place = (g: ColorGrid, x: number, y: number, p: number, draw: (i: number, x: number, y: number, v: number) => void) => eachCell(g, (i, cx, cy) => draw(i, x + cx * p, y + cy * p, g.cells[i]));
-function field(f: Face, shape: Shape, p: number, fill: (i: number, x: number, y: number) => string | null) {
-  const cols = Math.ceil(f.W / p) + 2, g = { shape, cols, rows: Math.ceil(f.H / p / ROW[shape]) + 2 };
-  eachCell(g, (i, x, y) => { const X = (x - 1) * p, Y = (y - 1) * p, c = fill(i, X, Y); if (c) cell(f.ctx, shape, X, Y, p, c); });
-}
 // Soft light behind a subject.
 function glow(f: Face, x: number, y: number, r: number, rgb: string, strength: number) {
   const g = f.ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${rgb},${strength})`); g.addColorStop(1, `rgba(${rgb},0)`); f.ctx.fillStyle = g; f.ctx.fillRect(0, 0, f.W, f.H);
 }
 const RAINBOW = ["Magenta", "Red", "Red Orange", "Orange", "Golden Yellow", "Yellow", "Lime", "Green", "Mint", "Sky Blue", "Blue", "Lavender"];
 
-// The bright design's wall: cells in the first picture's own background colour, a little darker towards the top.
+// The first picture's own background colour: the bright design's wall.
 export const brightColour = (i: Pick<CoverInput, "pictures">) => background(mosaic(i.pictures[0], "square", 40, 4 / 3)).colour;
 export const shade = (v: number, k: number) => COLORS[Math.max(0, v)].rgb.map(c => Math.round(k < 0 ? c * (1 + k) : c + (255 - c) * k));
-function brightField(f: Face, v: number, p: number) {
-  f.ctx.fillStyle = `rgb(${shade(v, -.45).join()})`; f.ctx.fillRect(0, 0, f.W, f.H);
-  field(f, "square", p, (i, _, Y) => `rgb(${shade(v, (noise(i) - .5) * .16 - ease(f.H * .55, 0, Y) * .12).join()})`);
-}
 
 // The soft wall: squares .39" apart with a wide gap and round corners. `fill` gives a square's colour from its column and row.
 export function softWall(f: Face, gap: string, fill: (c: number, r: number, i: number) => string) {
@@ -240,7 +230,7 @@ const DRAW: Record<CoverDesign, (f: Face, i: CoverInput) => void> = {
     const { ctx, u, W, H } = f, cols = 50, p = W / cols, mask = document.createElement("canvas"), m = 8;
     const end = heading(f, input, f.y0, 1.5, ["#fff", colour("Golden Yellow")]);
     mask.width = Math.ceil(W / m); mask.height = Math.ceil(H / m);
-    const mx = mask.getContext("2d", { willReadFrequently: true })!, top = end + .1 * u, bottom = f.y1 - (input.author ? .4 : 0) * u;
+    const mx = mask.getContext("2d", { willReadFrequently: true })!, top = end + .1 * u, bottom = f.y1;
     // Drawn, not typed: a font's own dot sits too close to the stem to stay apart in cells.
     const q = (bottom - top) / m, at = (x: number, y: number) => [f.cx / m + (x - .33) * q, top / m + y * q] as const;
     mx.lineWidth = .215 * q; mx.lineCap = "round"; mx.beginPath(); mx.moveTo(...at(.115, .33)); mx.arc(...at(.33, .325), .215 * q, Math.PI, Math.PI * 2.22); mx.quadraticCurveTo(...at(.33, .52), ...at(.33, .635)); mx.stroke();
@@ -249,11 +239,10 @@ const DRAW: Record<CoverDesign, (f: Face, i: CoverInput) => void> = {
     const inside = (x: number, y: number) => alpha[(Math.min(mask.height - 1, Math.max(0, Math.round(y / m))) * mask.width + Math.min(mask.width - 1, Math.max(0, Math.round(x / m)))) * 4 + 3] > 127;
     const tall = bottom - top, wide = tall * .68, g = mosaic(focus(input.pictures[0], tall / wide, 1, -.04), "square", Math.round(wide / p), tall / wide), x0 = f.cx - g.cols * p / 2, codes = mosaic(input.pictures[0], "square", cols, H / W);
     glow(f, f.cx, top + tall * .45, 4.6 * u, COLORS[Math.max(0, background(g).colour)].rgb.join(), .28);
-    place(codes, 0, end - end % p, p, (i, x, y, v) => { if (y < H + p) { cell(ctx, "square", x, y, p, `rgba(38,38,50,${(ease(end, end + 1.2 * u, y) * .85).toFixed(2)})`); if (y > end + .8 * u) coded(ctx, v, x, y, p, "#4c4c5c"); } });
+    place(codes, 0, end - end % p, p, (i, x, y, v) => { if (y < H + p) { cell(ctx, "square", x, y, p, `rgba(38,38,50,${(ease(end, end + 1.2 * u, y) * .85).toFixed(2)})`); if (y > end + .8 * u && toColour(v, f.blackDone)) coded(ctx, v, x, y, p, "#4c4c5c"); } });
     place(g, x0, end - end % p + Math.round((top - end) / p) * p, p, (_, x, y, v) => { if (inside(x, y)) { ctx.fillStyle = "#000"; ctx.fillRect(x - p / 2, y - p / 2, p, p); cell(ctx, "square", x, y, p, css(v)); } });
     line(ctx, String(input.count), f.x0 + .95 * u, bottom - .62 * u, 1.1 * u, 1.9 * u, { chunky: .1, spacing: .03, fill: colour("Golden Yellow") });
     line(ctx, "HIDDEN", f.x0 + .95 * u, bottom - .28 * u, .27 * u, 1.9 * u, { spacing: .08 }); line(ctx, "PICTURES", f.x0 + .95 * u, bottom + .04 * u, .27 * u, 1.9 * u, { spacing: .08 });
-    foot(f, input);
   },
   // A pencil colours the page in: finished on one side, codes on the other.
   pencil(f, input) {
@@ -263,21 +252,21 @@ const DRAW: Record<CoverDesign, (f: Face, i: CoverInput) => void> = {
     place(g, 0, y0, p, (i, X, Y, v) => {
       if (Y < top) return;
       const e = edge(X, Y) + (noise(i) - .5) * .5 * u;
-      if (e < 0) cell(ctx, "square", X, Y, p, css(v)); else { cell(ctx, "square", X, Y, p, "#fff"); coded(ctx, v, X, Y, p, "#8b8b94"); }
+      if (e < 0 || !toColour(v, f.blackDone)) cell(ctx, "square", X, Y, p, css(v)); else { cell(ctx, "square", X, Y, p, "#fff"); coded(ctx, v, X, Y, p, "#8b8b94"); }
     });
     // The pencil has the colour of the cell under its tip.
     const at = g.cells[Math.min(g.rows - 1, Math.floor((tip.y - y0) / p)) * cols + Math.floor(tip.x / p) - 1];
     ctx.save(); ctx.beginPath(); ctx.rect(0, top, W, H); ctx.clip(); pencilAt(ctx, tip.x, tip.y, -Math.PI / 4.2, 1.05 * u, 8 * u, css(at < 1 ? 7 : at)); ctx.restore();
-    pill(f, strap(input), f.cx, f.y1 - (input.author ? .72 : .15) * u, .27, "#000", "#fff"); if (input.author) pill(f, input.author, f.cx, f.y1 - .12 * u, .17, "#000", "#fff");
+    pill(f, strap(input), f.cx, f.y1 - .15 * u, .27, "#000", "#fff");
   },
   // One picture in all four cell shapes.
   shapes(f, input) {
     const { ctx, u, W } = f;
-    if (input.soft) darkWall(f); else field(f, "square", .3 * u, i => noise(i) > .82 ? "#1b1b24" : "#101016");
+    darkWall(f);
     const n = numbered(input.title); let y: number;
     if (n) y = sideBySide(f, n, kicker(f, input, f.y0, colour("Golden Yellow")), colour("Golden Yellow"), true) + .02 * u;
     else { y = heading(f, input, f.y0, 1.35, ["#fff", colour("Mint")]); line(ctx, shapeLine(input), f.cx, y + .24 * u, .25 * u, W * .86, { fill: colour("Golden Yellow"), spacing: .07 }); y += .48 * u; }
-    const w = f.x1 - f.x0, h = f.y1 - y - (input.author ? .4 : 0) * u, gap = .08 * u, px = focus(input.pictures[0], h / w, .8);
+    const w = f.x1 - f.x0, h = f.y1 - y, gap = .08 * u, px = focus(input.pictures[0], h / w, .8);
     SHAPES.forEach((shape, k) => {
       const c = k % 2, r = k >> 1, cols = shape === "diamond" ? 34 : 44, g = mosaic(px, shape, cols, h / w), s = gridSpan(g), p = Math.max(w / s.w, h / s.h);
       ctx.save(); ctx.beginPath(); ctx.roundRect(f.x0 + c * (w + gap) / 2, y + r * (h + gap) / 2, (w - gap) / 2, (h - gap) / 2, .2 * u); ctx.clip();
@@ -288,32 +277,12 @@ const DRAW: Record<CoverDesign, (f: Face, i: CoverInput) => void> = {
     const glass = n && input.props?.glass, near = mosaic(px, "square", 44, h / w);
     if (glass) lens(f, glass, near, f.x0, y, w / 44, f.x0 + w * .27, y + h * .73, 2.9, true);
     if (!n) badge(f, input, f.cx, y + h / 2, .95);
-    foot(f, input);
-  },
-  // The subject breaks up into flying cells.
-  burst(f, input) {
-    const { ctx, u, W, H } = f, end = heading(f, input, f.y0, 1.5, ["#fff", colour("Golden Yellow")]);
-    line(ctx, strap(input), f.cx, end + .26 * u, .32 * u, W * .8, { spacing: .1 });
-    const top = end + .75 * u, room = f.y1 - top - (input.author ? .3 : 0) * u, wide = W * .8, cols = 42, p = wide / cols, g = mosaic(focus(input.pictures[0], room / wide, 1, .02), "square", cols, room / wide), bg = background(g), x0 = f.cx - wide / 2;
-    const body: { i: number; x: number; y: number; v: number }[] = []; place(g, x0, top, p, (i, x, y, v) => { if (!bg.cells.has(i)) body.push({ i, x, y, v }); });
-    const ox = body.reduce((a, b) => a + b.x, 0) / body.length, oy = body.reduce((a, b) => a + b.y, 0) / body.length, base = COLORS[Math.max(0, bg.colour)].rgb.join();
-    glow(f, ox, oy, 5.4 * u, base, .75);
-    // Copies of the cells on the outline, thrown outwards: further, smaller and more turned.
-    const around = neighbours(g), rim = body.filter(b => around[b.i].some(j => bg.cells.has(j)));
-    rim.forEach(b => { for (let k = 0; k < 6; k++) {
-      const n = noise(b.i, k + 2), a = Math.atan2(b.y - oy, b.x - ox) + (noise(b.i, k + 20) - .5) * .9, d = (.1 + n * n * 3.4) * u, s = p * (1 - n * .7) * (.7 + noise(b.i, k + 40) * .5), y = b.y + Math.sin(a) * d - n * .4 * u;
-      if (y < end + .5 * u) continue; // never over the lettering
-      ctx.save(); ctx.translate(b.x + Math.cos(a) * d, y); ctx.rotate((noise(b.i, k + 60) - .5) * n * 3); ctx.globalAlpha = 1 - n * .5; cell(ctx, "square", 0, 0, s, css(b.v)); ctx.restore();
-    } });
-    ctx.fillStyle = "#000"; for (const b of body) ctx.fillRect(b.x - p / 2, b.y - p / 2, p + 1, p + 1);
-    for (const b of body) cell(ctx, "square", b.x, b.y, p, b.v === 0 ? "#2b2b33" : css(b.v));
-    foot(f, input); void H;
   },
   // The first title line is itself a puzzle, over a wall of pictures still to be coloured.
   letters(f, input) {
     const { ctx, u } = f, all = rows(input.title), w = f.x1 - f.x0;
-    if (input.soft) darkWall(f); else field(f, "square", .3 * u, i => noise(i) > .85 ? "#191921" : "#0f0f14");
-    const n = numbered(input.title); let y = n ? tileTitle(f, n, kicker(f, input, f.y0, colour("Golden Yellow")), input.props) : f.y0;
+    darkWall(f);
+    const n = numbered(input.title); let y = n ? tileTitle(f, n, kicker(f, input, f.y0, colour("Golden Yellow"))) : f.y0;
     if (!n) all.filter(r => !r.i).forEach(({ s }, k) => {
       const letters = [...s].map(c => FONT_5X7[c] ?? FONT_5X7["?"]), wide = letters.reduce((a, l) => a + l[0].length + 1, -1), p = Math.min(w / wide, 1.32 * u / 7);
       let x = f.cx - wide * p / 2;
@@ -332,25 +301,30 @@ const DRAW: Record<CoverDesign, (f: Face, i: CoverInput) => void> = {
     if (!n) for (const { s } of all.filter(r => r.i)) { const st = { chunky: .1, spacing: .035 }, size = Math.min(1.1 * u, fitSize(ctx, s, w, st)); line(ctx, s, f.cx, y + size * .74, size, w, st); y += size * .74 + .22 * u; }
     if (!n) { line(ctx, strap(input), f.cx, y + .24 * u, .3 * u, w, { fill: colour("Golden Yellow"), spacing: .08 }); y += .46 * u; }
     // Six pictures, each coloured in a little further than the last.
-    const bottom = f.y1 - (input.author ? .4 : 0) * u, cols = 3, gap = .16 * u, cw = (w - gap * 2) / cols, ch = (bottom - y - gap) / 2;
+    const bottom = f.y1, cols = 3, gap = .16 * u, cw = (w - gap * 2) / cols, ch = (bottom - y - gap) / 2;
     for (let k = 0; k < 6; k++) {
       const shape = SHAPES[k % 4], g = mosaic(focus(input.pictures[k % input.pictures.length], ch / cw, 1, .08), shape, shape === "diamond" ? 17 : 24, ch / cw), s = gridSpan(g), p = Math.max(cw / s.w, ch / s.h), x = f.x0 + (k % cols) * (cw + gap), top = y + Math.floor(k / cols) * (ch + gap);
       ctx.save(); ctx.beginPath(); ctx.roundRect(x, top, cw, ch, .12 * u); ctx.clip(); ctx.fillStyle = "#000"; ctx.fillRect(x, top, cw, ch);
-      place(g, x + (cw - s.w * p) / 2, top + (ch - s.h * p) / 2, p, (i, X, Y, v) => { const open = (X - x) / cw + (Y - top) / ch + (noise(i) - .5) * .25 > [1.15, 1.3, 1.45, 1.6, 1.8, 3][k]; cell(ctx, shape, X, Y, p, open ? "#fff" : css(v)); if (open) coded(ctx, v, X, Y, p, "#8b8b94"); });
+      place(g, x + (cw - s.w * p) / 2, top + (ch - s.h * p) / 2, p, (i, X, Y, v) => { const open = toColour(v, f.blackDone) && (X - x) / cw + (Y - top) / ch + (noise(i) - .5) * .25 > [1.15, 1.3, 1.45, 1.6, 1.8, 3][k]; cell(ctx, shape, X, Y, p, open ? "#fff" : css(v)); if (open) coded(ctx, v, X, Y, p, "#8b8b94"); });
       ctx.restore();
     }
-    foot(f, input);
   },
   // No black: the picture's own background colour fills the page.
   bright(f, input) {
     const { ctx, u, W, H } = f, cols = 44, p = W / cols, back = brightColour(input), gap = `rgb(${shade(back, -.23).join()})`;
-    if (input.soft) softWall(f, gap, (_, r, i) => `rgb(${shade(back, (noise(i) - .5) * .13 - ease(14, 0, r) * .1).join()})`); else brightField(f, back, p);
+    softWall(f, gap, (_, r, i) => `rgb(${shade(back, (noise(i) - .5) * .13 - ease(14, 0, r) * .1).join()})`);
     const dark = isDark(back), n = numbered(input.title), y = n ? keyholeTitle(f, n, kicker(f, input, f.y0, dark ? "#fff" : "#000", "BLACK PAGES  •  " + shapeLine(input)), "#000", colour("Yellow")) - .3 * u : heading(f, input, f.y0, 1.5, ["#fff", dark ? colour("Yellow") : "#000"]), top = y + .35 * u, h = H - top - (n ? 0 : input.author ? .5 : .25) * u, g = mosaic(focus(input.pictures[0], h / W, n ? .92 : 1, .03), "square", cols, h / W), bg = background(g);
     // An older title's badge takes whichever bottom corner the subject leaves emptier.
     const by = f.y1 - (input.author ? 1.3 : 1) * u; let lean = 0;
-    place(g, 0, H - (n ? 0 : input.author ? .5 : .25) * u - gridSpan(g).h * p, p, (i, x, Y, v) => { if (bg.cells.has(i)) return; if (input.soft) { ctx.fillStyle = gap; ctx.fillRect(x - p / 2, Y - p / 2, p + 1, p + 1); const d = p * .92; ctx.fillStyle = css(v); ctx.beginPath(); ctx.roundRect(x - d / 2, Y - d / 2, d, d, d * .16); ctx.fill(); } else cell(ctx, "square", x, Y, p, css(v)); if (Y > by - u) lean += Math.abs(x - f.x1 + .95 * u) < u ? 1 : Math.abs(x - f.x0 - .95 * u) < u ? -1 : 0; });
-    if (n && input.props?.glass) lens(f, input.props.glass, g, 0, H - gridSpan(g).h * p, p, f.x1 - 1.1 * u, top + h * (input.author ? .5 : .66), 2);
-    if (!n) badge(f, input, lean > 0 ? f.x0 + .95 * u : f.x1 - .95 * u, by, .95); if (n) { if (input.author) authorBand(f, input.author); } else foot(f, input, dark ? "#fff" : "#000");
+    place(g, 0, H - (n ? 0 : input.author ? .5 : .25) * u - gridSpan(g).h * p, p, (i, x, Y, v) => { if (bg.cells.has(i)) return; ctx.fillStyle = gap; ctx.fillRect(x - p / 2, Y - p / 2, p + 1, p + 1); const d = p * .92; ctx.fillStyle = css(v); ctx.beginPath(); ctx.roundRect(x - d / 2, Y - d / 2, d, d, d * .16); ctx.fill(); if (Y > by - u) lean += Math.abs(x - f.x1 + .95 * u) < u ? 1 : Math.abs(x - f.x0 - .95 * u) < u ? -1 : 0; });
+    if (n && input.props?.glass) {
+      const y0 = H - gridSpan(g).h * p, y = top + h * (input.author ? .5 : .66), right = f.x1 - 1.1 * u; let x = right;
+      // Over ready-printed black the glass would be empty: it moves left until most of the cells under it have a code.
+      const filled = (X: number) => { const c = Math.floor((X - .3 * u) / p), r = Math.floor((y - y0) / p) - 1; let k = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) k += +toColour(g.cells[Math.min(g.rows - 1, Math.max(0, r + b)) * cols + c + a], input.blackDone); return k; };
+      while (x > f.cx && filled(x) < 20) x -= p;
+      lens(f, input.props.glass, g, 0, y0, p, filled(x) < 20 ? right : x, y, 2);
+    }
+    if (!n) badge(f, input, lean > 0 ? f.x0 + .95 * u : f.x1 - .95 * u, by, .95);
   },
 };
 // A round badge with the number of pictures.
@@ -378,8 +352,9 @@ function pencilAt(ctx: Ctx, x: number, y: number, angle: number, w: number, leng
 export function paintColorCover(ctx: Ctx, design: CoverDesign, input: CoverInput, [tw, th]: readonly [number, number], u: number) {
   const bleed = .125, inset = .45, W = (tw + bleed) * u, H = (th + bleed * 2) * u;
   ctx.fillStyle = INK; ctx.fillRect(0, 0, W, H);
-  const f: Face = { ctx, u, W, H, x0: inset * u, x1: (tw - inset) * u, y0: (bleed + inset + (input.soft ? .12 : 0)) * u, y1: (bleed + th - inset) * u, cx: tw / 2 * u };
-  DRAW[design](f, input); if (input.soft) strip(f, 0, tw * u);
+  const f: Face = { ctx, u, W, H, x0: inset * u, x1: (tw - inset) * u, y0: (bleed + inset + .12) * u, y1: (bleed + th - inset) * u, cx: tw / 2 * u, blackDone: input.blackDone };
+  if (input.author && design !== "bright") f.y1 = H - (BAND + .25) * u; // bright runs its picture down to the band itself
+  DRAW[design](f, input); if (input.author) authorBand(f, input.author); strip(f, 0, tw * u);
 }
 function wrapped(ctx: Ctx, s: string, x: number, y: number, size: number, width: number, style: Style) {
   let row = ""; setFont(ctx, size, style); ctx.letterSpacing = "0px"; const out: string[] = [];
@@ -387,14 +362,13 @@ function wrapped(ctx: Ctx, s: string, x: number, y: number, size: number, width:
   for (const l of [...out, row]) { line(ctx, l, x, y, size, width, style); y += size * 1.45; }
   return y;
 }
-// The back cover, plain black (with the colour strip) or a dark wall, the same behind every front; bleed on the left. The bottom right corner stays clear: KDP prints
+// The back cover, plain black with the colour strip, the same behind every front; bleed on the left. The bottom right corner stays clear: KDP prints
 // the barcode there (2 × 1.2", .25" from the edges).
 export function paintColorBack(ctx: Ctx, input: CoverInput, [tw, th]: readonly [number, number], u: number) {
   const bleed = .125, inset = .45, W = (tw + bleed) * u, H = (th + bleed * 2) * u;
-  const f: Face = { ctx, u, W, H, x0: (bleed + inset) * u, x1: (bleed + tw - inset) * u, y0: (bleed + inset) * u, y1: (bleed + th - inset) * u, cx: (bleed + tw / 2) * u }, w = f.x1 - f.x0;
+  const f: Face = { ctx, u, W, H, x0: (bleed + inset) * u, x1: (bleed + tw - inset) * u, y0: (bleed + inset) * u, y1: (bleed + th - inset) * u, cx: (bleed + tw / 2) * u, blackDone: input.blackDone }, w = f.x1 - f.x0;
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  if (input.soft) { strip(f, bleed * u, tw * u); f.y0 += .2 * u; }
-  else field(f, "square", W / 44, i => { const n = noise(i), l = Math.round(17 + n * 12 + (n > .9 ? 16 : 0)); return `rgb(${l},${l},${l + 5})`; }); // mostly dim, one in ten brighter
+  strip(f, bleed * u, tw * u); f.y0 += .2 * u;
 
   // Headline and pitch
   let y = f.y0; const z = Math.min(.92 * u, fitSize(ctx, "EVERY PAGE HIDES", w * .92, BIG));
@@ -407,7 +381,7 @@ export function paintColorBack(ctx: Ctx, input: CoverInput, [tw, th]: readonly [
   for (let k = 0; k < 3; k++) {
     const shape = input.shapes[k % input.shapes.length] ?? "square", g = mosaic(rest[k % rest.length], shape, shape === "diamond" ? 21 : 29, tall / wide), s = gridSpan(g), p = Math.min(wide / s.w, tall / s.h), x0 = f.x0 + k * (wide + gap) + (wide - s.w * p) / 2, y0 = top + (tall - s.h * p) / 2;
     ctx.fillStyle = "#000"; ctx.fillRect(x0, y0, s.w * p, s.h * p);
-    place(g, x0, y0, p, (_, x, q, v) => { const open = (x - x0) / (s.w * p) + 1 - (q - y0) / (s.h * p) < 1; cell(ctx, shape, x, q, p, open ? "#fff" : css(v)); if (open) coded(ctx, v, x, q, p * 1.1, "#77777f"); });
+    place(g, x0, y0, p, (_, x, q, v) => { const open = toColour(v, f.blackDone) && (x - x0) / (s.w * p) + 1 - (q - y0) / (s.h * p) < 1; cell(ctx, shape, x, q, p, open ? "#fff" : css(v)); if (open) coded(ctx, v, x, q, p * 1.1, "#77777f"); });
     if (!k && input.props?.glass) lens(f, input.props.glass, g, x0, y0, p, x0 + s.w * p * .4, y0 + s.h * p * .72, 1.35, true);
   }
 

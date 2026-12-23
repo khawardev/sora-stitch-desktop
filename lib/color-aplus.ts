@@ -1,4 +1,4 @@
-import { COLORS, gridSpan, SHAPES, type ColorGrid, type Shape } from "./color-mosaic";
+import { COLORS, gridSpan, SHAPES, toColour, type ColorGrid, type Shape } from "./color-mosaic";
 import { background, BIG, cell, coded, colour, css, fitSize, isDark, LENS, line, noise, place, PLURAL, prop, ribbon, shade, softWall, type Ctx, type Face, type Props } from "./color-cover";
 import { standingCover } from "./kdp-aplus";
 
@@ -6,7 +6,7 @@ import { standingCover } from "./kdp-aplus";
 // 1940 × 1200 is twice the 970 × 600 module. Shoppers see them at a phone's width, so lettering stays large. Amazon takes up to five per listing.
 type Img = CanvasImageSource & { width: number; height: number };
 // `back`: the front cover's background colour (brightColour).
-export type ColorAplusBook = { grids: ColorGrid[]; cover: Img; back: number; props: Props };
+export type ColorAplusBook = { grids: ColorGrid[]; cover: Img; back: number; props: Props; blackDone?: boolean };
 export type AplusImage = { name: string; alt: string; canvas: HTMLCanvasElement };
 const W = 1940, H = 1200, U = 150, CAP = .72;
 
@@ -25,22 +25,22 @@ function wall(f: Face, g: ColorGrid | number) {
 }
 const headline = (f: Face, s: string, cx: number, y: number, size: number, width: number, fill = "#fff") => { const z = Math.min(size, fitSize(f.ctx, s, width, BIG)); line(f.ctx, s, cx, y + z * CAP, z, width * 1.01, { ...BIG, fill }); return y + z * CAP; };
 
-type Page = { g: ColorGrid; x: number; y: number; p: number };
+type Page = { g: ColorGrid; x: number; y: number; p: number; blackDone?: boolean };
 // A black book page `w` wide centred on (cx, cy). Cells for which `open` is true still show their code. Returns where its grid is, before the turn.
-function page(ctx: Ctx, g: ColorGrid, cx: number, cy: number, w: number, turn: number, open: (x: number, y: number) => boolean): Page {
+function page(ctx: Ctx, g: ColorGrid, cx: number, cy: number, w: number, turn: number, open: (x: number, y: number) => boolean, blackDone?: boolean): Page {
   const h = w * 11 / 8.5, m = w * .055, s = gridSpan(g), p = Math.min((w - m * 2) / s.w, (h - m * 2) / s.h), x = -s.w * p / 2, y = -s.h * p / 2;
   ctx.save(); ctx.translate(cx, cy); ctx.rotate(turn);
   ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 44; ctx.shadowOffsetY = 18; ctx.fillStyle = "#000"; ctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, 10); ctx.fill(); ctx.shadowColor = "transparent";
-  place(g, x, y, p, (_, X, Y, v) => { const o = open((X - x) / (s.w * p), (Y - y) / (s.h * p)); cell(ctx, g.shape, X, Y, p, o ? "#fff" : css(v)); if (o) coded(ctx, v, X, Y, p * 1.05, "#55555d"); });
+  place(g, x, y, p, (_, X, Y, v) => { const o = toColour(v, blackDone) && open((X - x) / (s.w * p), (Y - y) / (s.h * p)); cell(ctx, g.shape, X, Y, p, o ? "#fff" : css(v)); if (o) coded(ctx, v, X, Y, p * 1.05, "#55555d"); });
   ctx.restore();
-  return { g, x: cx + x, y: cy + y, p };
+  return { g, x: cx + x, y: cy + y, p, blackDone };
 }
 // The cover's magnifying glass, `tall` px, its lens centred on (lx, ly): the page's cells under it, enlarged until the codes read easily.
-function glassOver(f: Face, glass: Props["glass"], { g, x, y, p }: Page, lx: number, ly: number, tall: number, big: number) {
+function glassOver(f: Face, glass: Props["glass"], { g, x, y, p, blackDone }: Page, lx: number, ly: number, tall: number, big: number) {
   if (!glass) return;
   const { ctx } = f, k = tall / glass.height, r = LENS.r * k, m = big / p;
   ctx.save(); ctx.beginPath(); ctx.arc(lx, ly, r * 1.04, 0, 7); ctx.clip(); ctx.fillStyle = "#000"; ctx.fillRect(lx - r * 2, ly - r * 2, r * 4, r * 4);
-  place(g, x, y, p, (_, X, Y, v) => { const a = lx + (X - lx) * m, b = ly + (Y - ly) * m; if (Math.hypot(a - lx, b - ly) > r + big) return; cell(ctx, g.shape, a, b, big, "#fff"); coded(ctx, v, a, b, big * 1.05, "#44444c"); });
+  place(g, x, y, p, (_, X, Y, v) => { const a = lx + (X - lx) * m, b = ly + (Y - ly) * m; if (Math.hypot(a - lx, b - ly) > r + big || !toColour(v, blackDone)) return; cell(ctx, g.shape, a, b, big, "#fff"); coded(ctx, v, a, b, big * 1.05, "#44444c"); });
   ctx.restore(); prop(f, glass, lx - (LENS.x - glass.width / 2) * k, ly - (LENS.y - glass.height / 2) * k, tall / f.u);
 }
 // An arrow made of the book's own cells.
@@ -51,7 +51,7 @@ function arrow(ctx: Ctx, shape: Shape, cx: number, cy: number, p: number, fill: 
 }
 const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "S"}`;
 
-export function colorAplus({ grids, cover, back, props }: ColorAplusBook): AplusImage[] {
+export function colorAplus({ grids, cover, back, props, blackDone }: ColorAplusBook): AplusImage[] {
   const out: AplusImage[] = [], n = grids.length, yellow = colour("Yellow"), add = (name: string, alt: string, paint: (f: Face) => void) => out.push({ name, alt, canvas: sheet(paint) });
   const shapes = SHAPES.filter(s => grids.some(g => g.shape === s));
 
@@ -73,7 +73,7 @@ export function colorAplus({ grids, cover, back, props }: ColorAplusBook): Aplus
   add("steps", "Three stages of one page: match each code to its color, color the cells, reveal the picture", f => {
     const { ctx } = f, g = grids[Math.min(1, n - 1)]; wall(f, other(g, 2));
     ["MATCH", "COLOR", "REVEAL"].forEach((s, i) => {
-      const cx = 340 + i * 630, w = 540, pg = page(ctx, g, cx, 505, w, 0, (x, y) => i === 0 || i === 1 && x + (1 - y) < 1);
+      const cx = 340 + i * 630, w = 540, pg = page(ctx, g, cx, 505, w, 0, (x, y) => i === 0 || i === 1 && x + (1 - y) < 1, blackDone);
       if (!i) glassOver(f, props.glass, pg, cx - 10, 420, 540, 74);
       ctx.fillStyle = "#000"; ctx.beginPath(); ctx.roundRect(cx - 270, 935, 540, 165, 34); ctx.fill();
       cell(ctx, SHAPES[i], cx - 190, 1017, SHAPES[i] === "diamond" ? 130 : 108, yellow); line(ctx, String(i + 1), cx - 190, 1041, 66, 90, { chunky: .1, fill: "#000" }); headlineLeft(ctx, s, cx - 115, 1017, 96, 355);
@@ -86,7 +86,7 @@ export function colorAplus({ grids, cover, back, props }: ColorAplusBook): Aplus
     const back = other(grids[0], 1), w = Math.min(430, 1780 / shapes.length - 25), step = w + 35; wall(f, back); headline(f, `${["TWO", "THREE", "FOUR"][shapes.length - 2]} KINDS OF CELLS`, f.cx, 80, 150, 1700, ink(back));
     shapes.forEach((shape, i) => {
       const cx = f.cx + (i - (shapes.length - 1) / 2) * step, all = grids.filter(g => g.shape === shape);
-      page(f.ctx, all[all.length - 1], cx, 605, w, 0, (x, y) => x + (1 - y) < .85); label(f, shape, PLURAL[shape], cx, 950, w, 130, 55);
+      page(f.ctx, all[all.length - 1], cx, 605, w, 0, (x, y) => x + (1 - y) < .85, blackDone); label(f, shape, PLURAL[shape], cx, 950, w, 130, 55);
     });
   });
 
@@ -98,7 +98,7 @@ export function colorAplus({ grids, cover, back, props }: ColorAplusBook): Aplus
     show.forEach((g, i) => {
       const s = gridSpan(g), p = Math.min(cw / s.w, ch / s.h), w = s.w * p, h = s.h * p, inRow = Math.min(cols, show.length - Math.floor(i / cols) * cols), open = show.length > 2 && i === show.length - 1;
       const x = W / 2 + (i % cols - (inRow - 1) / 2) * (w + (cols > 4 ? gap : gap * 2)) - w / 2, y = 215 + (ch * rows - h * rows) / 2 + Math.floor(i / cols) * (h + gap);
-      place(g, x, y, p, (_, X, Y, v) => { cell(ctx, g.shape, X, Y, p, open ? "#fff" : css(v)); if (open) coded(ctx, v, X, Y, p * 1.1, "#77777f"); }); if (open) last = { g, x, y, p };
+      place(g, x, y, p, (_, X, Y, v) => { const o = open && toColour(v, blackDone); cell(ctx, g.shape, X, Y, p, o ? "#fff" : css(v)); if (o) coded(ctx, v, X, Y, p * 1.1, "#77777f"); }); if (open) last = { g, x, y, p, blackDone };
     });
     if (last) { const s = gridSpan(last.g); glassOver(f, props.glass, last, last.x + s.w * last.p * .42, last.y + s.h * last.p * .4, s.h * last.p * .85, s.h * last.p * .135); }
   });

@@ -53,7 +53,7 @@ const EXIT = { type: "spring", duration: 0.2, bounce: 0 } as const;
 
 export const LINE_HEIGHT = 32;
 
-const CARD_WIDTH = 340;
+const CARD_WIDTH = 400;
 
 export type ToastSide = "top" | "bottom";
 
@@ -295,7 +295,7 @@ function ToastDetail({ text, reveal, from }: { text: string; reveal: boolean; fr
       className={cn("overflow-hidden", fading && "absolute inset-x-0 top-0")}
     >
 
-      <p className="pb-0.75 text-pretty font-normal text-muted-foreground">
+      <p title={text} className="truncate pb-0.75 font-normal text-muted-foreground">
         {revealed ? <RevealText text={text} words after={REVEAL.after} /> : text}
       </p>
     </motion.div>

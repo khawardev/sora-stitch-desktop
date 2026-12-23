@@ -22,8 +22,12 @@ export function readFile(file:File):Promise<string> {
   if(file.size>15*1024*1024)return Promise.reject(new Error("This file is over 15 MB. Resize it or choose a smaller image."));
   return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error("The file couldn't be read. Please try again."));reader.readAsDataURL(file.type?file:new Blob([file],{type:"image/avif"}));});
 }
+// Tells the user a file was saved. Loaded on demand: this file has no other UI.
+export function announceDownload(filename:string) {
+  void import("@/components/ui/toast").then(({toast})=>toast({message:"Downloaded",description:filename}));
+}
 export function downloadBlob(blob:Blob,filename:string) {
-  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30_000);
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30_000);announceDownload(filename);
 }
 // A downscaled JPEG data URL: small enough to send for analysis or keep in browser storage as a thumbnail.
 export async function jpegDataUrl(source:string,maxSide:number,quality=.85):Promise<string> {

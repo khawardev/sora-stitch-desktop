@@ -1,13 +1,13 @@
 import type { jsPDF } from "jspdf";
 import QRCode from "qrcode";
 import { BLEED, PAPERS, bookTitle, coverSize, insideMargin, maxPages, MIN_TEXT_PT, newDoc, plain, printedPages, spineHasText, TRIMS, write, type BookInfo, type Paper, type RGB, type Trim } from "./kdp";
-import { COLORS, colorStats, eachCell, gridJpeg, gridSpan, HALF, OUTLINES, SHAPES, type ColorGrid, type Shape } from "./color-mosaic";
+import { COLORS, colorStats, eachCell, gridJpeg, gridSpan, HALF, OUTLINES, SHAPES, toColour, type ColorGrid, type Shape } from "./color-mosaic";
 import { coverGuides } from "./kdp-mono";
 
 // Colour mystery paperback for KDP: a B&W interior on black pages (so the whole file has bleed) and a colour cover.
 // Each puzzle is a spread: its colour key on the left page, the picture on the right, so both are in view.
 export type ColorPuzzle = { title: string; grid: ColorGrid };
-export type ColorBookText = { reviewLink?: string; bonusLink?: string };
+export type ColorBookText = { reviewLink?: string; bonusLink?: string; blackDone?: boolean }; // blackDone: black cells print black, with no code
 const MM = 25.4, PT = .3528, SOLUTIONS = 20;
 const WHITE: RGB = [255, 255, 255], BLACK: RGB = [0, 0, 0], PALE: RGB = [200, 200, 200], NUM: RGB = [110, 110, 110];
 // KDP: with bleed, everything that matters stays 0.375" inside the trim. A hair more absorbs rounding.
@@ -19,7 +19,7 @@ export const colourInk = (paper: Paper) => !paper.startsWith("bw");
 // KDP's printing cost for a large trim sold in the US, in dollars (kdp.amazon.com, checked December 2026): fixed + per page.
 export const printCost = (paper: Paper, printed: number) => 1 + printed * (paper === "premium-color" ? .08 : paper === "standard-color" ? .0402 : .017);
 // 1 to 3, from how many pencils a picture needs.
-export const difficulty = (g: ColorGrid) => { const n = colorStats(g).used.length; return n <= 5 ? 1 : n <= 8 ? 2 : 3; };
+const difficulty = (pencils: number) => pencils <= 5 ? 1 : pencils <= 8 ? 2 : 3;
 // The live area of a page in inches. Bleed is on the outside edge only: right on odd pages, left on even ones.
 export function liveBox(trim: Trim, printed: number, page: number) {
   const [tw, th] = TRIMS[trim], gutter = insideMargin(printed), odd = page % 2 === 1;
@@ -103,7 +103,7 @@ export function createColorInteriorPdf(puzzles: ColorPuzzle[], info: BookInfo, f
     y += 26;
   });
   y += 2; write(doc, "Tips", f.x + 8, y, 15, { bold: true, rgb: WHITE }); y += 9;
-  for (const t of ["Colored pencils suit this paper best. With markers, slide a sheet of card behind the page.", "Work one color at a time, lightest first, and lay a ruler under your row.", "Code 0 is black. Press lightly, or leave it for last.", "The color palette is printed on the back cover. Try your own pencils on the next page.", "Finished a picture? Color in its cell on the Mystery Tracker page."]) {
+  for (const t of ["Colored pencils suit this paper best. With markers, slide a sheet of card behind the page.", "Work one color at a time, lightest first, and lay a ruler under your row.", text.blackDone ? "Black areas are already printed. Color only the cells with a code." : "Code 0 is black. Press lightly, or leave it for last.", "The color palette is printed on the back cover. Try your own pencils on the next page.", "Finished a picture? Color in its cell on the Mystery Tracker page."]) {
     doc.setFillColor(...WHITE); doc.circle(f.x + 10, y - 1.3, .8, "F");
     y += write(doc, t, f.x + 15, y, 11, { rgb: PALE, maxWidth: f.w - 24 }) + 3;
   }
@@ -115,7 +115,7 @@ export function createColorInteriorPdf(puzzles: ColorPuzzle[], info: BookInfo, f
     const mini = { shape, cols: shape === "diamond" ? 3 : 4, rows: shape === "diamond" ? 5 : 3 }, span = gridSpan(mini), pitch = 34 / span.w, cx = f.x + (i + .5) * slot, top = y + (28 - span.h * pitch) / 2;
     doc.setFillColor(...WHITE);
     eachCell(mini, (_, x, cy) => tile(doc, shape, cx - 17 + x * pitch, top + cy * pitch, pitch));
-    eachCell(mini, (j, x, cy) => code(doc, COLORS[(j * 5 + 3) % COLORS.length].code, cx - 17 + x * pitch, top + cy * pitch, 9, NUM, false));
+    eachCell(mini, (j, x, cy) => code(doc, COLORS[(j * 5 + 3) % COLORS.length || 1].code, cx - 17 + x * pitch, top + cy * pitch, 9, NUM, false));
     write(doc, SHAPE_NAMES[shape], cx, y + 36, 11, { align: "center", rgb: PALE });
   });
 
@@ -125,7 +125,7 @@ export function createColorInteriorPdf(puzzles: ColorPuzzle[], info: BookInfo, f
   const rowH = (f.bottom - y) / 12, colW = f.w / 2;
   COLORS.forEach((c, i) => {
     const x = f.x + Math.floor(i / 12) * colW, cy = y + (i % 12 + .5) * rowH;
-    chip("square", i, x + 5, cy, 12, 13); write(doc, c.name, x + 13, cy + 1.4, 10, { rgb: PALE });
+    chip("square", i, x + 5, cy, 12, 13); write(doc, !i && text.blackDone ? "Black (printed)" : c.name, x + 13, cy + 1.4, 10, { rgb: PALE });
     doc.setFillColor(...WHITE); SHAPES.forEach((shape, k) => tile(doc, shape, x + 47 + k * 12.5, cy, shape === "diamond" ? 13.5 : 11.5));
   });
 
@@ -142,7 +142,7 @@ export function createColorInteriorPdf(puzzles: ColorPuzzle[], info: BookInfo, f
   // Puzzles: key on the left page, picture on the right
   puzzles.forEach(({ grid: g }, i) => {
     f = next();
-    const { counts, used } = colorStats(g), level = difficulty(g), row = Math.min(18, (f.h - 72) / used.length), most = Math.max(...counts), size = row * .82;
+    const stats = colorStats(g), used = stats.used.filter(c => toColour(c, text.blackDone)), counts = stats.counts.map((c, k) => toColour(k, text.blackDone) ? c : 0), level = difficulty(used.length), row = Math.min(18, (f.h - 72) / used.length), most = Math.max(...counts), size = row * .82;
     y = f.y + 12; // the heading has the same place on every key page
     y = fitted(doc, `MYSTERY ${i + 1}`, f.cx, y, 34, f.w, WHITE) + 7;
     const facts = `${["Easy", "Medium", "Challenging"][level - 1]}  ·  ${used.length} colors  ·  ${counts.reduce((a, b) => a + b, 0).toLocaleString("en-US")} cells`; doc.setFont("Inter", "normal"); doc.setFontSize(10.5);
@@ -150,7 +150,7 @@ export function createColorInteriorPdf(puzzles: ColorPuzzle[], info: BookInfo, f
     for (let k = 0; k < 3; k++) { doc.setFillColor(...WHITE); doc.setDrawColor(...PALE); doc.setLineWidth(.4); tile(doc, g.shape, fx + 2.5 + k * 6, y - 1.3, 5, k < level ? "F" : "S"); }
     write(doc, facts, fx + 19, y, 10.5, { rgb: PALE });
     // The list, centered by its real width: chip, longest name, longest bar with its number.
-    const ns = Math.min(12, size * 1.25); doc.setFontSize(ns); const names = Math.max(...used.map(c => doc.getTextWidth(COLORS[c].name))); doc.setFontSize(9);
+    const ns = Math.min(12, size * 1.25); doc.setFontSize(ns); const names = Math.max(0, ...used.map(c => doc.getTextWidth(COLORS[c].name))); doc.setFontSize(9);
     const bars = size + 4 + names + 14, wide = bars + 49 + doc.getTextWidth(String(most)), kx = f.cx - wide / 2, spare = f.bottom - 12 - y - row * used.length;
     y += Math.max(14, spare * .4);
     used.forEach((c, k) => {
@@ -165,9 +165,9 @@ export function createColorInteriorPdf(puzzles: ColorPuzzle[], info: BookInfo, f
     f = next();
     const pitch = pitchIn(g, f.w, f.h), span = gridSpan(g), x0 = f.x + (f.w - span.w * pitch) / 2, y0 = f.y + (f.h - span.h * pitch) / 2, fs = codeSize(g.shape, pitch);
     doc.setFillColor(...WHITE);
-    eachCell(g, (_, x, cy) => tile(doc, g.shape, x0 + x * pitch, y0 + cy * pitch, pitch));
+    eachCell(g, (j, x, cy) => { if (toColour(g.cells[j], text.blackDone)) tile(doc, g.shape, x0 + x * pitch, y0 + cy * pitch, pitch); });
     doc.setFont("Inter", "normal"); doc.setFontSize(fs); doc.setTextColor(...NUM);
-    eachCell(g, (j, x, cy) => { if (g.cells[j] >= 0) doc.text(COLORS[g.cells[j]].code, x0 + x * pitch, y0 + cy * pitch + fs * PT * .36, { align: "center" }); });
+    eachCell(g, (j, x, cy) => { if (g.cells[j] >= 0 && toColour(g.cells[j], text.blackDone)) doc.text(COLORS[g.cells[j]].code, x0 + x * pitch, y0 + cy * pitch + fs * PT * .36, { align: "center" }); });
   });
 
   // Solutions, in grey unless the book prints in colour

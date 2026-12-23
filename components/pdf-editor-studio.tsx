@@ -11,6 +11,7 @@ import { NativeSelect as Select } from "@/components/ui/native-select";
 import { openPdf, renderPdfPage } from "@/lib/bundle";
 import { DEFAULT_PDF_OPTIONS, PDF_EDITOR_MAX_BYTES, PDF_EDITOR_MAX_PAGES, type PdfEditOptions, type PdfRegion, type PdfScan } from "@/lib/pdf-editor-options";
 import { Frame } from "@/components/ui/frame-card";
+import { downloadBlob } from "@/lib/image";
 
 type Source = { file: File; pdf: PDFDocumentProxy; scan: PdfScan };
 type Result = { blob: Blob; pdf: PDFDocumentProxy; scan: PdfScan };
@@ -184,9 +185,7 @@ export function PdfEditorStudio() {
   }
   function download() {
     if (!source || !result) return;
-    const url = URL.createObjectURL(result.blob), anchor = document.createElement("a");
-    anchor.href = url; anchor.download = `${source.file.name.replace(/\.pdf$/i, "")}-edited.pdf`; anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadBlob(result.blob, `${source.file.name.replace(/\.pdf$/i, "")}-edited.pdf`);
   }
   const viewingResult = !!result && showResult;
   const activePdf = viewingResult ? result.pdf : source?.pdf;

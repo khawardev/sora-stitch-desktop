@@ -24,7 +24,7 @@ export const COLOR_SIZES = {
   standard: { label: "Standard · about 2,000 cells", square: [38, 51], dot: [37, 57], diamond: [27, 71], hexagon: [36, 55] },
   large: { label: "Large print · about 1,200 cells", square: [30, 40], dot: [29, 45], diamond: [21, 55], hexagon: [28, 43] },
 } as const;
-export type ColorSettings = { size: keyof typeof COLOR_SIZES; shape: Shape | "mixed"; maxColors: number; contrast: number; saturation: number; crop: boolean };
+export type ColorSettings = { size: keyof typeof COLOR_SIZES; shape: Shape | "mixed"; maxColors: number; contrast: number; saturation: number; crop: boolean; blackDone?: boolean }; // blackDone: black cells print black, nothing to colour
 export const COLOR_DEFAULTS: ColorSettings = { size: "large", shape: "mixed", maxColors: 12, contrast: 1.15, saturation: 1.2, crop: true };
 export const shapeFor = (s: ColorSettings, index: number): Shape => s.shape === "mixed" ? SHAPES[index % SHAPES.length] : s.shape;
 
@@ -172,11 +172,14 @@ export function colorStats(g: ColorGrid) {
   const used = counts.flatMap((n, i) => n ? [i] : []);
   const warnings = [
     blank / total > .6 && "Mostly blank: darken the picture or use a fuller one.",
-    counts[0] / total > .6 && "Over 60% black: slow and dull to colour. Use a brighter background.",
+    counts[0] / total > .6 && "Over 60% black: too little else to colour. Use a brighter picture.",
     used.length < 4 && "Fewer than 4 colours: raise contrast or saturation.",
   ].filter(Boolean) as string[];
   return { counts, blank: blank / total, used, warnings };
 }
+
+// Whether the reader still has to colour a cell showing `v`: not when the book prints its black cells black.
+export const toColour = (v: number, blackDone = false) => !(blackDone && v === 0);
 
 export function cellPath(ctx: CanvasRenderingContext2D, shape: Shape, x: number, y: number, pitch: number) {
   ctx.beginPath();
@@ -187,12 +190,12 @@ export function cellPath(ctx: CanvasRenderingContext2D, shape: Shape, x: number,
   ctx.closePath();
 }
 // Paints the grid on black. `reveal` (0–1) leaves the lower-left share uncoloured, with its codes showing.
-export function paintGrid(ctx: CanvasRenderingContext2D, g: ColorGrid, pitch: number, { grey = false, reveal = 0 } = {}) {
+export function paintGrid(ctx: CanvasRenderingContext2D, g: ColorGrid, pitch: number, { grey = false, reveal = 0, blackDone = false } = {}) {
   const span = gridSpan(g);
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, span.w * pitch, span.h * pitch);
   ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `${pitch * .55}px Inter, sans-serif`;
   eachCell(g, (i, cx, cy) => {
-    const v = g.cells[i], x = cx * pitch, y = cy * pitch, open = reveal > 0 && cx / span.w + (1 - cy / span.h) < reveal;
+    const v = g.cells[i], x = cx * pitch, y = cy * pitch, open = reveal > 0 && toColour(v, blackDone) && cx / span.w + (1 - cy / span.h) < reveal;
     const rgb = v < 0 || open ? [255, 255, 255] : COLORS[v].rgb, l = Math.round(.2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2]);
     ctx.fillStyle = grey ? `rgb(${l},${l},${l})` : `rgb(${rgb.join()})`;
     cellPath(ctx, g.shape, x, y, pitch); ctx.fill();

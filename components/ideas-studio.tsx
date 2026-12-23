@@ -21,7 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ImageDropzone } from "@/components/ui/image-dropzone";
 import {DESIGN_DIRECTIONS, isCustomStyleId, type CustomStyle, type CustomStylePrompt, type StyleId} from "@/lib/design-inspiration";
 import {customStyleId, loadCustomStyles, saveCustomStyles} from "@/lib/custom-styles";
-import {jpegDataUrl, readFile} from "@/lib/image";
+import {announceDownload, jpegDataUrl, readFile} from "@/lib/image";
 import { SURPRISE, YEAR_ROUND, SEASONS, NICHES, DETAIL_LEVELS, designsPerImage, type Idea, type Concept, type IdeaSettings, type PieceFormat } from "@/lib/idea-catalog";
 import {repeatsComposition} from "@/lib/composition-generation";
 import {pastTitles, recentHistory, repeats} from "@/lib/creative-history";
@@ -601,7 +601,7 @@ export function IdeasStudio() {
           <div className="[&_h3]:truncate [&_h3]:text-[15px] [&_h3]:font-semibold [&_p]:mt-0.5 [&_p]:text-sm [&_p]:text-muted-foreground"><h3 title={artwork.title}>{artwork.title}</h3><p>{artwork.mini ? "Same style · " : ""}{artwork.width} stitches · {artwork.colors} colours</p></div>
           <Button fullWidth disabled={working || (artwork.url.startsWith("blob:") && !artwork.browserId)} onClick={() => openArtwork(artwork)}>Open in editor <ArrowRight size={15}/></Button>
           <div className="grid grid-cols-2 gap-2">
-            <Button asChild variant="outline" size="sm" fullWidth><a href={artwork.url} download={`${artwork.title.replace(/[^a-z0-9]/gi,"-")}.png`}><Download size={15}/> PNG</a></Button>
+            <Button asChild variant="outline" size="sm" fullWidth><a href={artwork.url} download={`${artwork.title.replace(/[^a-z0-9]/gi,"-")}.png`} onClick={e=>announceDownload(e.currentTarget.download)}><Download size={15}/> PNG</a></Button>
             <Button variant="outline" size="sm" fullWidth disabled={working} onClick={()=>deleteArtwork(artwork)} aria-label={`Delete ${artwork.title}`}><Trash2 size={15}/> Delete</Button>
           </div>
         </article>)}</div>}

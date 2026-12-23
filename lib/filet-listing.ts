@@ -1,9 +1,9 @@
 // Etsy listing images for a filet crochet pattern, in the same infographic look as the tapestry listing (frame, white
-// cards, tracked labels): what's included, finished size and thread, the crocheted-lace preview, three ways to follow
+// cards, tracked labels): what's included, finished size and thread, the pattern preview, three ways to follow
 // and how the order works. Plus the clean preview (the design alone, no grid) used to make the hero photo. Everything is
 // drawn from the chart, so the images show exactly the squares sold.
 import { bar, card, frame, label, orderGuide, setTheme, tracked } from "./listing-graphics";
-import { BLOCK, chartSymbols, drawLace, filetComplexity, filetStats, gaugeText, rowRuns, runText, type FiletPattern } from "./filet";
+import { BLOCK, chartSymbols, filetComplexity, filetStats, gaugeText, rowRuns, runText, type FiletPattern } from "./filet";
 import { brand } from "./brand";
 
 export const FILET_LISTING = [
@@ -102,18 +102,13 @@ function table(ctx: CanvasRenderingContext2D, rows: [string, string][], b: Box) 
     const y = b.y + k * rh;
     ctx.fillStyle = k % 2 ? "#ffffff" : STRIPE; ctx.fillRect(b.x, y, b.w, rh);
     ctx.fillStyle = INK; ctx.textBaseline = "middle"; ctx.textAlign = "left"; ctx.font = `700 ${fs}px ${SANS}`; ctx.fillText(a, b.x + fs * 0.8, y + rh / 2);
-    ctx.font = `500 ${fs}px ${SANS}`; let t = v; while (t.length > 4 && ctx.measureText(t).width > b.w * 0.62 - fs) t = t.slice(0, -2).trimEnd() + "…";
+    // A long value (gauge) shrinks to fit its row, down to 70%; only then is it cut.
+    ctx.font = `500 ${fs}px ${SANS}`; ctx.font = `500 ${fs * Math.max(0.7, Math.min(1, (b.w * 0.62 - fs) / ctx.measureText(v).width))}px ${SANS}`;
+    let t = v; while (t.length > 4 && ctx.measureText(t).width > b.w * 0.62 - fs) t = t.slice(0, -2).trimEnd() + "…";
     ctx.fillText(t, b.x + b.w * 0.36, y + rh / 2);
   });
   ctx.strokeStyle = "rgba(0,0,0,0.12)"; ctx.lineWidth = 1; ctx.strokeRect(b.x, b.y, b.w, b.h);
 }
-// The crocheted lace (white thread on a dark ground) scaled into a box at the piece's proportions.
-function drawLaceBox(ctx: CanvasRenderingContext2D, p: FiletPattern, b: Box) {
-  const cell = Math.max(4, Math.ceil(Math.max(b.w / p.width, b.h / p.height))), lace = newCanvas(p.width * cell + cell * 2, p.height * cell + cell * 2);
-  drawLace(lace.ctx, { ...p, colour: "#f7f4ec" }, cell, { background: "#2f3b3a" });
-  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high"; ctx.drawImage(lace.c, b.x, b.y, b.w, b.h);
-}
-
 // The clean preview: the design at the finished piece's proportions. No grid, numbers, title or legend.
 export function filetCleanPreview(p: FiletPattern, longSide = 2000): HTMLCanvasElement {
   const a = pieceAspect(p), w = Math.round(a >= 1 ? longSide : longSide * a), h = Math.round(a >= 1 ? longSide / a : longSide), { c, ctx } = newCanvas(w, h);
@@ -127,7 +122,9 @@ export function renderFiletListing(p: FiletPattern, id: FiletListingId, S = 2000
   if (id === "info-preview") {
     frame(ctx, S, S, "Pattern Preview", shop);
     const b = { x: S * 0.12, y: S * 0.2, w: S * 0.76, h: S * 0.67 }; card(ctx, b);
-    drawLaceBox(ctx, p, fit(aspect, { x: b.x + b.w * 0.06, y: b.y + b.h * 0.05, w: b.w * 0.88, h: b.h * 0.9 }));
+    // Black blocks on white, as in the chart: light lace on a dark ground looked like an inverted pattern.
+    const pv = fit(aspect, { x: b.x + b.w * 0.06, y: b.y + b.h * 0.05, w: b.w * 0.88, h: b.h * 0.9 }); drawArt(ctx, p, pv);
+    ctx.strokeStyle = "rgba(0,0,0,0.25)"; ctx.lineWidth = 2; ctx.strokeRect(pv.x, pv.y, pv.w, pv.h);
     return c;
   }
   if (id === "info-sizes") {

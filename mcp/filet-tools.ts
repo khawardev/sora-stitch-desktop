@@ -234,7 +234,7 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
     return ok({ preview: await put(folderFor(a.folder), `${slugOf(p.title)}-preview.png`, img), title: p.title }, [await thumb(img)]);
   });
 
-  tool("create_filet_hero", `Make the hero mockup from a photo (the user's photo made from the clean preview): ${TAPESTRY_HERO_NAME}.jpg (4:5 cover with the "${FILET_HERO_HEADING}" heading and INSTANT PDF badge) and ${TAPESTRY_HERO_SQUARE_NAME}.jpg (1:1, photo and border only). Saved in <folder>/<slug>-hero/.`, {
+  tool("create_filet_hero", `Make the hero mockup from a photo (the user's photo made from the clean preview): ${TAPESTRY_HERO_NAME}.jpg (4:5 cover with the "${FILET_HERO_HEADING}" heading and INSTANT PDF badge) and ${TAPESTRY_HERO_SQUARE_NAME}.jpg (1:1, photo with the INSTANT PDF badge, no heading). Saved in <folder>/<slug>-hero/.`, {
     photo: z.string().describe("Photo path, URL or data URL."),
     name: z.string().max(120).optional().describe("Pattern name (or pass file)."),
     file: z.string().optional().describe(".filet.json: its title names the files."),

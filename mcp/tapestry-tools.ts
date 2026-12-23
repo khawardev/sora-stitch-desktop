@@ -233,7 +233,7 @@ export function registerTapestryTools<R>({ tool, ok, thumb, readSource, pixelsFr
     return ok({ preview: await put(folderFor(a.folder), `${slugOf(p.title)}-preview.png`, png), title: p.title }, [await thumb(png)]);
   });
 
-  tool("create_tapestry_hero", `Make the hero mockup from a photo (the user's photo made from the clean preview): ${TAPESTRY_HERO_NAME}.jpg (4:5 cover with heading and INSTANT PDF badge) and ${TAPESTRY_HERO_SQUARE_NAME}.jpg (1:1, photo and border only), as the app's Hero buttons. Saved in <folder>/<slug>-hero/.`, {
+  tool("create_tapestry_hero", `Make the hero mockup from a photo (the user's photo made from the clean preview): ${TAPESTRY_HERO_NAME}.jpg (4:5 cover with heading and INSTANT PDF badge) and ${TAPESTRY_HERO_SQUARE_NAME}.jpg (1:1, photo with the INSTANT PDF badge, no heading), as the app's Hero buttons. Saved in <folder>/<slug>-hero/.`, {
     photo: z.string().describe("Photo path, URL or data URL."),
     name: z.string().max(120).describe("Pattern name (or pass file)").optional(),
     file: z.string().optional().describe(".tapestry.json: its title names the files."),

@@ -175,7 +175,7 @@ export function renderTapestryListing(p: TapestryPattern, id: TapestryListingId,
 
 // The hero cover from the seller's own photo of the finished piece (e.g. made with ChatGPT from the clean preview), laid
 // laid out for Etsy search: "TAPESTRY CROCHET PATTERN" heading, the photo zoomed in on the wall hanging in a rounded
-// window, and an "INSTANT PDF" pill badge. `square` makes the plain 1:1 version: the photo window only, no text or badge.
+// window, and an "INSTANT PDF" pill badge. `square` makes the 1:1 version: the photo window and badge, no heading.
 // The shop's own "No AI, all the patterns made by me" clip (public/videos/tapestry-made-by-me.mp4, 2x speed), added to the listing
 // folder of every zip after the generated video.
 export const TAPESTRY_MADE_BY_ME = { path: "/videos/tapestry-made-by-me.mp4", name: `${String(TAPESTRY_LISTING.length + 2).padStart(2, "0")}-made-by-me.mp4` };
@@ -201,7 +201,6 @@ export function renderTapestryHero(_p: TapestryPattern | null, photo: CanvasImag
   ctx.beginPath(); ctx.roundRect(WIN.x, WIN.y, WIN.w, WIN.h, (fable ? 120 : 56) * S); ctx.clip();
   ctx.drawImage(photo, x0, y0, pw, ph);
   ctx.restore();
-  if (square) return c;
 
   // "INSTANT PDF" pill, top right of the photo (Fable: bottom left).
   const fs = 72 * S, sp = fs * 0.08, h = 140 * S, text = "INSTANT PDF";

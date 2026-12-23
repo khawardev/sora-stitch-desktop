@@ -58,10 +58,11 @@ async function makePattern(src: string, title: string, s: Settings): Promise<Pat
 async function designedFront(d: KdpCoverDesign, info: BookInfo, accent: string, kind: "bleed" | "trim" | "kindle") {
   await loadCoverFonts();
   const img = new Image(); img.src = d.art!.src; await img.decode();
+  const fill = d.titleFill ? new Image() : undefined; if (fill) { fill.src = d.titleFill!.src; await fill.decode(); }
   const [tw, th] = TRIMS[info.trim], c = document.createElement("canvas"), bleed = kind === "bleed";
   const w = kind === "kindle" ? 1600 : tw * 300, h = kind === "kindle" ? 2560 : th * 300;
   c.width = Math.round(kind === "kindle" ? w : (tw + (bleed ? BLEED : 0)) * 300); c.height = Math.round(kind === "kindle" ? h : (th + (bleed ? BLEED * 2 : 0)) * 300);
-  drawBookCover(c.getContext("2d")!, w, h, { ...coverTitle(info.title, d.line), tagline: info.subtitle, author: info.author, text: d.text, lines: d.lines, background: accent }, img, kind === "kindle");
+  drawBookCover(c.getContext("2d")!, w, h, { ...coverTitle(info.title, d.line), tagline: info.subtitle, author: info.author, text: d.text, lines: d.lines, background: accent, fill, fillOpacity: d.titleFillOpacity, bigNumber: d.bigNumber !== false }, img, kind === "kindle");
   return c;
 }
 const HEX = /^#[\da-f]{6}$/i;
@@ -439,6 +440,8 @@ export function KdpStudio() {
       const load = async (url: string) => { const img = new Image(); img.src = url; await img.decode(); return img; };
       let front: HTMLImageElement | HTMLCanvasElement;
       if (showcase) front = await load(showcase.src);
+      // Designed cover: the Kindle eBook front (bold, thumbnail-ready) stands in for the book.
+      else if (coverMode === "design" && coverDesign.art) front = await designedFront(coverDesign, info, accent, "kindle");
       else {
         const coverPdf = await openPdf((await createCoverPdf(ready, info, art(), book.total, { dpi: PREVIEW_DPI })).output("arraybuffer"), 200 * 1024 * 1024);
         const whole = await load(await renderPdfPage(coverPdf, 1, 3000)); void coverPdf.loadingTask.destroy();
@@ -518,6 +521,13 @@ export function KdpStudio() {
                 <Input aria-label={`${label} hex`} className="w-28 font-mono" maxLength={7} value={hexDraft[k] ?? coverDesign[k]} onChange={e => { const v = e.target.value.startsWith("#") ? e.target.value : `#${e.target.value}`; setHexDraft(h => ({ ...h, [k]: v })); if (HEX.test(v)) setCoverDesign(d => ({ ...d, [k]: v })); }} />
                 <span>{label}</span>
               </div>)}
+              <label className="flex items-center gap-2 text-base"><input type="checkbox" checked={coverDesign.bigNumber !== false} onChange={e => setCoverDesign(d => ({ ...d, bigNumber: e.target.checked }))} />Big number beside the lines</label>
+              <p className="text-base text-muted-foreground">When the cover line starts with a number (“50 Projects…”), it&apos;s shown large, spanning the second title line and the rest of the cover line.</p>
+              <ImageDropzone id="kdp-title-fill" image={coverDesign.titleFill?.src} label="Title word image (optional)" replaceLabel="Replace title image" onFile={f => void pickCover(f, titleFill => setCoverDesign(d => ({ ...d, titleFill })))} />
+              {coverDesign.titleFill ? <>
+                <label className="grid gap-1 text-base">Title image strength {Math.round((coverDesign.titleFillOpacity ?? 1) * 100)}%<input type="range" min={10} max={100} step={5} value={Math.round((coverDesign.titleFillOpacity ?? 1) * 100)} onChange={e => setCoverDesign(d => ({ ...d, titleFillOpacity: +e.target.value / 100 }))} /></label>
+                <Button variant="ghost" size="sm" onClick={() => setCoverDesign(d => ({ ...d, titleFill: null }))}>Remove title image</Button>
+              </> : <p className="text-base text-muted-foreground">A picture (e.g. a flag) shown inside the big first title word. Lower strength lets the text colour show through.</p>}
               <ImageDropzone id="kdp-design-back" image={back?.src} label="Back cover (optional)" replaceLabel="Replace back" onFile={f => void pickCover(f, setBack)} />
               {back ? <Button variant="ghost" size="sm" onClick={() => setBack(null)}>Remove back image</Button> : <p className="text-base text-muted-foreground">Without one the back is the accent colour. Keep its bottom-right 2&quot; × 1.2&quot; free for the barcode.</p>}
               <Button variant="outline" size="sm" disabled={!coverDesign.art || !!busy} onClick={() => void downloadFront("trim")}><Download />Print front cover JPG (300 DPI)</Button>

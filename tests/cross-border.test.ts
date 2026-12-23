@@ -17,7 +17,7 @@ test("every border style wraps the design untouched and comes off cleanly, even 
     const g = border.grow;
     assert.equal(pattern.width, 6 + 2 * g);
     for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) if (cells[y * 6 + x] >= 0) assert.equal(pattern.cells[(y + g) * pattern.width + x + g], cells[y * 6 + x], id);
-    if (id !== "sawtooth-out" && !id.startsWith("stamp")) assert.equal(pattern.cells[0], pattern.palette.findIndex(t => t.code === "310"), `${id}: outer corner is the border thread`);
+    if (id !== "sawtooth-out" && id !== "scallop" && !id.startsWith("stamp")) assert.equal(pattern.cells[0], pattern.palette.findIndex(t => t.code === "310"), `${id}: outer corner is the border thread`);
     const shown = withEditMargin(pattern);
     assert.ok(hasBorder(shown, border));
     assert.deepEqual(removeBorder(shown, border).cells, cells, id);

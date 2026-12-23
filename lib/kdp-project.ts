@@ -19,7 +19,8 @@ export type KdpEditorDraft = {
   activeColor: number; brush: number; mode: "stitches" | "symbols" | "blocks"; grid: boolean;
 };
 export type KdpDesign = { id: string; src: string; title: string; settings: KdpSettings; status: "queued" | "working" | "done" | "error"; pattern?: Pattern; error?: string; edited?: boolean; editorSettings?: ConversionSettings; draft?: KdpEditorDraft; link?: string };
-export type KdpCoverDesign = { art: KdpUpload; line: string; text: string; lines: string };
+// `titleFill`: optional picture painted inside the big title word; `titleFillOpacity` 0–1.
+export type KdpCoverDesign = { art: KdpUpload; line: string; text: string; lines: string; titleFill?: KdpUpload; titleFillOpacity?: number; bigNumber?: boolean };
 export type KdpProject = {
   format: "sorastitch-kdp"; version: 1;
   info: BookInfo; defaults: KdpSettings; coverMode: "auto" | "upload" | "design";
@@ -56,7 +57,7 @@ const schema = z.object({
   defaults: settings, coverMode: z.enum(["auto", "upload", "design"]), colour: z.string().regex(/^#[\da-f]{6}$/i), accent: z.string().regex(/^#[\da-f]{6}$/i), badge: z.string().max(10), seed: integer,
   front: upload, back: upload, guides: z.boolean(),
   showcase: upload.optional(),
-  coverDesign: z.object({ art: upload, line: z.string().max(100), text: z.string().regex(/^#[\da-f]{6}$/i), lines: z.string().regex(/^#[\da-f]{6}$/i) }).optional(),
+  coverDesign: z.object({ art: upload, line: z.string().max(100), text: z.string().regex(/^#[\da-f]{6}$/i), lines: z.string().regex(/^#[\da-f]{6}$/i), titleFill: upload.optional(), titleFillOpacity: z.number().min(0).max(1).optional(), bigNumber: z.boolean().optional() }).optional(),
   designs: z.array(z.object({ id: z.string().min(1), src: image, title: z.string().max(120), settings, status: z.enum(["queued", "working", "done", "error"]), pattern: pattern.optional(), error: z.string().optional(), edited: z.boolean().optional(), editorSettings: conversion.optional(), draft: draft.optional(), link: z.string().max(500).optional() })),
   editing: z.string().nullable(), view: z.enum(["interior", "cover"]), spread: integer,
   swaps: z.array(z.tuple([z.string(), thread])).optional(),
@@ -81,7 +82,7 @@ async function database(): Promise<IDBDatabase> {
     request.onblocked = () => reject(new Error("Close other KDP tabs to enable browser saving."));
   });
 }
-async function transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+export async function transaction<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await database();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("projects", mode);

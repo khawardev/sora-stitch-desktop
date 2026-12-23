@@ -8,7 +8,12 @@ import { CORMORANT_BOLD } from "./fonts-cormorant-bold";
 import { INTER_REGULAR } from "./fonts-inter";
 import { loadCanvasFonts } from "./canvas-fonts";
 
-export type CoverText = { title1: string; title2: string; subtitle: string; tagline: string; author: string; text: string; lines: string; background: string };
+type Img = CanvasImageSource & { width: number; height: number };
+
+// `fill`: an optional picture (e.g. a flag) painted inside the big first title word over the text colour, at `fillOpacity` (0–1).
+export type CoverText = { title1: string; title2: string; subtitle: string; tagline: string; author: string; text: string; lines: string; background: string; fill?: Img; fillOpacity?: number;
+  // `bigNumber`: a cover line starting with a number ("50 Projects…") puts that number large beside the second title line and the rest of the cover line.
+  bigNumber?: boolean };
 export const COVER_DEFAULTS: CoverText = {
   title1: "Christmas", title2: "Cross Stitch 2027", subtitle: "60 Mini Winter Festive Patterns",
   tagline: "Counted Designs for Ornaments, Handmade Gifts,\nand Cozy Holiday Winter Decor 2027", author: "Nora Hawthorne",
@@ -44,7 +49,6 @@ function balance(s: string) {
   return best < 0 ? [s] : [s.slice(0, best), s.slice(best + 1)];
 }
 
-type Img = CanvasImageSource & { width: number; height: number };
 
 // Title, bold-line and author faces. `kindleBold` swaps Cormorant to its bold weight on the eBook cover.
 export type CoverFont = { family: string; weight: number; upper?: boolean; spacing?: number };
@@ -140,15 +144,22 @@ export function drawBookCover(ctx: CanvasRenderingContext2D, w: number, h: numbe
   const bold = (f: CoverFont) => kindle && style.kindleBold ? { ...f, weight: 700 } : f;
   const tag = kindle ? [] : (() => { const v = t.tagline.trim(); return !v ? [] : v.includes("\n") ? v.split("\n").map(l => l.trim()).filter(Boolean) : v.length > 48 ? balance(v) : [v]; })();
   const sans: CoverFont = { family: SANS, weight: 400 };
-  type Item = { kind: "text"; str: string; f: CoverFont; size: number; max: number; gap: number } | { kind: "sep"; gap: number };
+  type Item = { kind: "text"; str: string; f: CoverFont; size: number; max: number; gap: number; fill?: boolean } | { kind: "sep"; gap: number }
+    | { kind: "pair"; num: string; top: string; bottom: string; f: CoverFont; g: CoverFont; size: number; max: number; gap: number };
   const items: Item[] = []; // each `gap` is the space above the item below it
   const add = (str: string, f: CoverFont, size: number[], max: number[], gap: number[]) => { if (str.trim()) items.push({ kind: "text", str: f.upper ? str.trim().toUpperCase() : str.trim(), f, size: size[K], max: max[K], gap: gap[K] }); };
   add(t.author, bold(style.author), [75, 115], [.62, .66], [0, 0]);
   items.push({ kind: "sep", gap: [95, 110][K] });
   tag.slice().reverse().forEach((l, i) => add(l, sans, [72, 72], [.76, .76], [i ? 28 : 95, 0]));
-  add(t.subtitle, style.line, [132, 187], [.77, .77], [tag.length ? 125 : 105, 125]);
-  add(t.title2, bold(style.title), [297, 396], [.82, .8], [60, 80]);
+  const big = t.bigNumber && t.title2.trim() ? /^(\d+)\s+(.+)$/.exec(t.subtitle.trim()) : null;
+  const up = (f: CoverFont, v: string) => f.upper ? v.toUpperCase() : v;
+  if (big) items.push({ kind: "pair", num: big[1], top: up(bold(style.title), t.title2.trim()), bottom: up(style.line, big[2]), f: bold(style.title), g: style.line, size: [187, 230][K], max: [.82, .8][K], gap: [tag.length ? 125 : 105, 125][K] });
+  else {
+    add(t.subtitle, style.line, [132, 187], [.77, .77], [tag.length ? 125 : 105, 125]);
+    add(t.title2, bold(style.title), [297, 396], [.82, .8], [60, 80]);
+  }
   add(t.title1, bold(style.title), [462, 616], [.82, .8], [45, 60]);
+  if (t.fill && t.title1.trim()) (items.at(-1) as Extract<Item, { kind: "text" }>).fill = true;
   const r0 = (kindle ? 20 : 15) * s;
   const fontOf = (f: CoverFont, px: number) => `${f.weight} ${px}px ${f.family}`;
   // Lays the stack out at `k` times the sizes and gaps; draws it when asked. Returns the top of the highest ink.
@@ -167,13 +178,39 @@ export function drawBookCover(ctx: CanvasRenderingContext2D, w: number, h: numbe
         }
         top = cy - r * 2; first = false; continue;
       }
+      if (it.kind === "pair") {
+        // Both lines are set to one width; the number's ink spans from the top line's cap to the bottom line's base.
+        const fit = (f: CoverFont, str: string, px: number) => { ctx.font = fontOf(f, px); ctx.letterSpacing = `${(f.spacing ?? 0) * px}px`; return ctx.measureText(str); };
+        let sT = it.size * s * k * 1.25, sB = it.size * s * k, line = 0, nSize = 0, nW = 0, total = 0, mT!: TextMetrics, mB!: TextMetrics, mN!: TextMetrics;
+        const pad = () => .12 * sB, lead = () => .3 * sB;
+        for (let pass = 0; pass < 4; pass++) {
+          mT = fit(it.f, it.top, sT); line = mT.width;
+          mB = fit(it.g, it.bottom, sB); sB *= line / mB.width; mB = fit(it.g, it.bottom, sB);
+          const inkH = mT.actualBoundingBoxAscent + lead() + mB.actualBoundingBoxAscent;
+          mN = fit(it.f, it.num, 100); nSize = 100 * inkH / mN.actualBoundingBoxAscent; mN = fit(it.f, it.num, nSize); nW = mN.width;
+          total = nW + pad() + line;
+          if (total <= it.max * w) break;
+          const f = it.max * w / total; sT *= f; sB *= f;
+        }
+        const baseB = first ? top : top - it.gap * s * k - mB.actualBoundingBoxDescent, baseT = baseB - mB.actualBoundingBoxAscent - lead();
+        const left = cx - total / 2, tx = left + nW + pad();
+        if (draw) {
+          ctx.fillStyle = t.text; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+          fit(it.f, it.num, nSize); ctx.fillText(it.num, left, baseB);
+          fit(it.f, it.top, sT); ctx.fillText(it.top, tx, baseT);
+          fit(it.g, it.bottom, sB); ctx.fillText(it.bottom, tx, baseB);
+        }
+        ctx.letterSpacing = "0px";
+        top = baseT - mT.actualBoundingBoxAscent; first = false; continue;
+      }
       let size = it.size * s * k;
       const sp = it.f.spacing ?? 0, set = () => { ctx.font = fontOf(it.f, size); ctx.letterSpacing = `${sp * size}px`; };
       set();
       while (size > 8 && ctx.measureText(it.str).width > it.max * w) { size *= .97; set(); }
       const m = ctx.measureText(it.str);
       const base = first ? top : top - it.gap * s * k - m.actualBoundingBoxDescent;
-      if (draw) { ctx.fillStyle = t.text; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.fillText(it.str, cx + sp * size / 2, base); }
+      if (draw && it.fill && t.fill) fillWithImage(ctx, it.str, cx + sp * size / 2, base, m, t.text, t.fill, t.fillOpacity ?? 1);
+      else if (draw) { ctx.fillStyle = t.text; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.fillText(it.str, cx + sp * size / 2, base); }
       ctx.letterSpacing = "0px";
       top = base - m.actualBoundingBoxAscent; first = false;
     }
@@ -185,6 +222,21 @@ export function drawBookCover(ctx: CanvasRenderingContext2D, w: number, h: numbe
   ctx.translate(0, -Math.max(0, run(k, false) - limit) / 2);
   run(k, true);
   ctx.restore();
+}
+
+// One centred line of text with `img` covering its letters (cropped to fill the word's ink box) over `colour` at
+// `opacity`, drawn on a scratch canvas so `source-atop` only touches the word's own pixels.
+function fillWithImage(ctx: CanvasRenderingContext2D, str: string, x: number, base: number, m: TextMetrics, colour: string, img: Img, opacity: number) {
+  const left = Math.floor(x - m.actualBoundingBoxLeft), top = Math.floor(base - m.actualBoundingBoxAscent);
+  const bw = Math.ceil(m.actualBoundingBoxLeft + m.actualBoundingBoxRight) + 2, bh = Math.ceil(m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) + 2;
+  const c = document.createElement("canvas"); c.width = bw; c.height = bh;
+  const g = c.getContext("2d")!;
+  g.font = ctx.font; g.letterSpacing = ctx.letterSpacing; g.textAlign = "center"; g.textBaseline = "alphabetic";
+  g.fillStyle = colour; g.fillText(str, x - left, base - top);
+  g.globalCompositeOperation = "source-atop"; g.globalAlpha = opacity; g.imageSmoothingQuality = "high";
+  const k = Math.max(bw / img.width, bh / img.height), iw = img.width * k, ih = img.height * k;
+  g.drawImage(img, (bw - iw) / 2, (bh - ih) / 2, iw, ih);
+  ctx.drawImage(c, left, top);
 }
 
 // A high-quality JPEG of the canvas tagged with its print resolution (JFIF density; browsers write 1:1 aspect only).

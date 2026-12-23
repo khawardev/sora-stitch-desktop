@@ -17,7 +17,7 @@ STEP 1 – Read the image
 
 STEP 2 – Create (create_filet_pattern, default app settings, shop = SHOP)
 - preset as above (margins on by default), thread "10" (default), invert only if the subject came out as open mesh.
-- Always add a border preset with `frame: { style, width: 2 }`, picking the style that suits the design: folk lace or ring chain (traditional, florals), corner triangles / art deco fans (modern, celestial), speckled lace or diamond chain (vintage), sawtooth or rope (runners, rustic), solid (busy designs). Skip only if the art has its own frame.
+- Always add a border preset with `frame: { style, width: 2 }`, picking the style that suits the design: folk lace or ring chain (traditional, florals), corner triangles / art deco fans (modern, celestial), speckled lace or diamond chain (vintage), sawtooth or rope (runners, rustic), solid (busy designs), stepped-line (woodland, art deco), scallop (runners, coastal), linked (curtains, folk scenes; width 1 for a fine line). Skip only if the art has its own frame.
 - Swap a border with edit_filet_pattern op "frame" (another style), remove with op "unframe".
 - Too many/too few blocks → threshold (lower = fewer blocks), not hand edits.
 

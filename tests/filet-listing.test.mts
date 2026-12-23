@@ -65,6 +65,15 @@ test("filet borders: every tapestry style frames the chart, keeps the design, sw
   assert.equal(applyFiletOps(swapped, [{ op: "border", frame: 1, margin: 0 }]).frame, undefined, "plain border drops the preset");
 });
 
+test("scallop, linked and open-step borders: symmetric and reach all four edges at every format and band width", () => {
+  for (const [W, H] of [[86, 127], [40, 107], [150, 44], [80, 71], [9, 12]]) for (const style of ["stepped-line", "scallop", "linked"] as const) for (const width of [1, 2, 4]) {
+    const p = applyFiletOps(blankFilet(W, H), [{ op: "frame", style, width }]), w = p.width, h = p.height, at = (x: number, y: number) => p.cells[y * w + x], id = `${style} ${W}x${H} band ${width}`;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) assert.ok(at(x, y) === at(w - 1 - x, y) && at(x, y) === at(x, h - 1 - y), `${id}: mirrored`);
+    assert.ok(p.cells.slice(0, w).includes(1) && p.cells.some((v, i) => v === 1 && i % w === 0), `${id}: touches the edges`);
+    assert.deepEqual(applyFiletOps(p, [{ op: "unframe" }]).cells, blankFilet(W, H).cells, `${id}: comes off`);
+  }
+});
+
 test("filet presets: whole picture fitted into the format's shape, never stretched", async () => {
   const { convertToFilet, FILET_PRESETS, filetPresetConvert } = await import("../lib/filet.ts");
   // A wide black bar on white, 400 x 100 px.

@@ -204,12 +204,16 @@ async function installUpdate() {
 
 /* ---------- downloads ---------- */
 
-// Every file the app hands over (zips, PDFs, images, videos) is saved straight into one folder, chosen in
-// Settings → Downloads (default Downloads/SoraStitch), with no save dialog. Same names get " (2)", never overwrite.
+// Every file the app hands over (zips, PDFs, images, videos) is saved straight into a new folder per day
+// ("SoraStitch 2026-12-23") in the place chosen in Settings → Downloads (default: Downloads), with no save dialog. Same names get " (2)", never overwrite.
 const downloadsFile = () => path.join(app.getPath('userData'), 'downloads.json');
 function downloadDir() {
   try { const dir = JSON.parse(fs.readFileSync(downloadsFile(), 'utf8')).folder; if (dir && fs.existsSync(dir)) return dir; } catch {}
-  return path.join(app.getPath('downloads'), 'SoraStitch');
+  return app.getPath('downloads');
+}
+// Today in local time, year first so the folders sort by date.
+function dayFolder(d = new Date()) {
+  return 'SoraStitch ' + [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
 }
 function freePath(dir, name) {
   const ext = path.extname(name), base = name.slice(0, name.length - ext.length);
@@ -219,7 +223,7 @@ function freePath(dir, name) {
 }
 function setupDownloads() {
   session.defaultSession.on('will-download', (_e, item) => {
-    const dir = downloadDir();
+    const dir = path.join(downloadDir(), dayFolder());
     fs.mkdirSync(dir, { recursive: true });
     item.setSavePath(freePath(dir, path.basename(item.getFilename()) || 'download'));
   });
@@ -230,7 +234,8 @@ handle('downloads:choose', async () => {
   if (!r.canceled && r.filePaths[0]) fs.writeFileSync(downloadsFile(), JSON.stringify({ folder: r.filePaths[0] }));
   return downloadDir();
 });
-handle('downloads:open', () => { fs.mkdirSync(downloadDir(), { recursive: true }); return shell.openPath(downloadDir()); });
+// Today's folder once it exists, otherwise the place the daily folders are made.
+handle('downloads:open', () => { const today = path.join(downloadDir(), dayFolder()); return shell.openPath(fs.existsSync(today) ? today : downloadDir()); });
 
 handle('update:get', () => upd);
 handle('update:check', () => checkUpdates());

@@ -267,6 +267,9 @@ export const FRAME_STYLES = [
   { id: "corner-flowers", label: "Corner flowers", blurb: "Thin band with a four-petal flower in each corner" },
   { id: "corner-dots", label: "Corner blocks", blurb: "Thin band with three small blocks in each corner" },
   { id: "corner-fan", label: "Art deco fans", blurb: "Thin band with quarter-circle fans in the corners" },
+  { id: "stepped-line", label: "Open steps", blurb: "Band with a hollow staircase line across each corner" },
+  { id: "scallop", label: "Scallops", blurb: "Scalloped outline with rounded corners" },
+  { id: "linked", label: "Linked corners", blurb: "Double line with two interlocking squares in each corner" },
 ] as const;
 export type FrameStyle = typeof FRAME_STYLES[number]["id"];
 // The most used colour: the background of a tapestry chart (blank fabric of the panel).
@@ -289,7 +292,7 @@ function frame(p: TapestryPattern, style: FrameStyle, f: number, width: number, 
   const bleed = outer < (2 * (W + H) - 4) * 0.6;
   if (bleed && bg === undefined) b = p.palette.map((y, i) => [i, Math.abs(luma(y.hex) - luma(p.palette[f].hex))]).filter(([i]) => i !== f).sort((a, c) => c[1] - a[1])[0][0];
   // Rows/columns added on each side: the band, plus the gap and trim rows, plus the inner strip for edge-to-edge designs.
-  const trim = { double: Math.max(1, Math.round(n / 2)) + 1, dotted: 3, checker: 3, sawtooth: 4, "sawtooth-out": 4, diamonds: 7, rope: 4, rings: 8, lace: 10, speckled: 5 }[style as string] ?? 0;
+  const trim = { double: Math.max(1, Math.round(n / 2)) + 1, dotted: 3, checker: 3, sawtooth: 4, "sawtooth-out": 4, diamonds: 7, rope: 4, rings: 8, lace: 10, speckled: 5, scallop: 3, linked: 2 * n + 1 }[style as string] ?? 0;
   // No padding: styles whose last trim ring is an empty gap overlap it with the design, so the border touches the stitches.
   const tail = pad ? 0 : ({ dotted: 1, sawtooth: 1, "sawtooth-out": 1, diamonds: 1, rope: 1 } as Record<string, number>)[style] ?? 0;
   const mat = bleed && pad ? Math.max(2, n) : 0, g = n + trim + mat - tail, w = W + 2 * g, h = H + 2 * g;
@@ -300,8 +303,27 @@ function frame(p: TapestryPattern, style: FrameStyle, f: number, width: number, 
   const ring = (x: number, y: number) => Math.min(x, y, w - 1 - x, h - 1 - y);
   const iw = w - 2 * n, ih = h - 2 * n, t = bleed ? 3 * (trim + mat) : Math.max(3, Math.round(Math.min(iw, ih) * 0.12));
   const painted: number[] = [];
+  // Scallops: outside(x, y) = open mesh beyond the curve. Notches 3 deep about every 10 stitches, mirrored; round corners.
+  const notch = (v: number, len: number) => {
+    const e = Math.min(v, len - 1 - v), m = Math.max(1, Math.round(len / 10));
+    let d = 0; for (let j = 1; j <= m / 2; j++) d = Math.max(d, 3 - Math.abs(e - Math.floor(j * len / m - 0.5)));
+    return d;
+  };
+  const outside = (x: number, y: number) => ring(x, y) < 0 || y < notch(x, w) || h - 1 - y < notch(x, w) || x < notch(y, h) || w - 1 - x < notch(y, h)
+    || Math.min(x, w - 1 - x) < ([4, 2, 1, 1][Math.min(y, h - 1 - y)] ?? 0);
+  // Linked corners, from the outer corner: lines at 0 (outer), q (inner) and 2q (far side of the inner square), each n wide.
+  const q = 2 * n + 1, on = (v: number, k: number) => v >= k * q && v < k * q + n;
+  const linked = (ax: number, ay: number) => {
+    const lo = Math.min(ax, ay), hi = Math.max(ax, ay);
+    return on(lo, 1) || (on(lo, 0) && (hi < q + n || hi >= 2 * q)) || (on(hi, 1) && lo < q) || (on(hi, 2) && lo < 2 * q + n);
+  };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * w + x, r = ring(x, y);
+    if (style === "scallop" && r < n + trim) {
+      if (!outside(x, y)) for (let k = 1; k <= n; k++) if (outside(x - k, y) || outside(x + k, y) || outside(x, y - k) || outside(x, y + k)) cells[i] = f;
+      continue;
+    }
+    if (style === "linked" && r < n + trim) { if (linked(Math.min(x, w - 1 - x), Math.min(y, h - 1 - y))) cells[i] = f; continue; }
     // Position along the edge, mirrored about its middle so trims come out symmetric.
     const horiz = r === y || r === h - 1 - y, a = Math.floor(horiz ? Math.abs(x - (w - 1) / 2) : Math.abs(y - (h - 1) / 2));
     // Outward teeth: 3 rows of triangles on the outside (narrowing outward), the band, then a blank gap row.
@@ -325,6 +347,13 @@ function frame(p: TapestryPattern, style: FrameStyle, f: number, width: number, 
     const dx = Math.min(x - n, w - n - 1 - x), dy = Math.min(y - n, h - n - 1 - y), k = Math.max(1, Math.round(t / 4));
     if ((style === "corners" || style === "corner-stripe") && dx + dy < t) cells[i] = style === "corner-stripe" && dx + dy === Math.round(t * 0.55) ? b : f;
     else if (style === "stepped" && Math.floor(dx / k) + Math.floor(dy / k) < 4) cells[i] = f;
+    else if (style === "stepped-line") {
+      // The outline (l thick) of a three-step staircase; full bleed: a small one that fits the inner strip.
+      const l = bleed ? 1 : Math.min(n, Math.max(1, Math.floor(t / 4))), s = bleed ? 1 : Math.round(l * 1.5);
+      const inside = (u: number, v: number) => Math.floor(u / s) + Math.floor(v / s) < 3;
+      if (inside(dx, dy) && !inside(dx + l, dy + l)) cells[i] = f;
+    }
+    else if (style === "linked" && linked(dx + n, dy + n)) cells[i] = f;
     else if (style === "corner-dots") { const q = Math.max(2, Math.round(t / 4)), bx = Math.floor(dx / q), by = Math.floor(dy / q); if ((bx === 1 && (by === 1 || by === 3)) || (bx === 3 && by === 1)) cells[i] = f; }
     else if (style === "corner-fan") { const d = Math.hypot(dx, dy); if (d < t * 0.63 || Math.abs(d - t * 1.05) < 0.75 || Math.abs(d - t * 1.45) < 0.75) cells[i] = f; }
     else if (style === "corner-flowers") {

@@ -1,6 +1,5 @@
 import { jsPDF, type jsPDFOptions } from "jspdf";
-import { CORMORANT_MEDIUM } from "./fonts-cormorant";
-import { CORMORANT_BOLD } from "./fonts-cormorant-bold";
+import { PIXEL_FONT } from "./fonts-pixel";
 import { INTER_BOLD, INTER_REGULAR } from "./fonts-inter";
 import { drawPdfSymbol } from "./pdf-symbols";
 import { aida, backOnChart, backSteps, bobbin, conditioner, crossSteps, edges, embellishments, evenweave, fabricPen, floss, foldCentre, fractionals, hoop, hoopAndFrame, needleMinder, needles, nineHoles, organiser, plasticCanvas, rowSteps, scissors, separate, skeinCut, soluble, symbolBox, tail } from "./kdp-illustrations";
@@ -81,30 +80,31 @@ export function swapThread(p: Pattern, from: string, to: Thread): Pattern {
 export const applySwaps = (p: Pattern, swaps: [string, Thread][] = []) => swaps.reduce((q, [from, to]) => swapThread(q, from, to), p);
 
 // ASCII plus the few typographic characters the Inter subset has (© · × ÷ – — •).
-const plain = (s: string) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\x20-\x7e©·×÷–—•]/g, "").trim();
-function newDoc(format: [number, number]) {
+export const plain = (s: string) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^\x20-\x7e©·×÷–—•]/g, "").trim();
+export function newDoc(format: [number, number]) {
   // lineWidth: jsPDF's 0.2 mm default would otherwise open every page below KDP's 0.75 pt minimum.
-  const doc = new jsPDF({ unit: "mm", format, orientation: format[0] > format[1] ? "landscape" : "portrait", compress: true, lineWidth: HAIR } as jsPDFOptions);
+  // putOnlyUsedFonts: otherwise the PDF lists jsPDF's 14 standard fonts, unembedded, and KDP wants every font embedded.
+  const doc = new jsPDF({ unit: "mm", format, orientation: format[0] > format[1] ? "landscape" : "portrait", compress: true, lineWidth: HAIR, putOnlyUsedFonts: true } as jsPDFOptions);
   doc.addFileToVFS("Inter-Regular.ttf", INTER_REGULAR); doc.addFont("Inter-Regular.ttf", "Inter", "normal");
   doc.addFileToVFS("Inter-Bold.ttf", INTER_BOLD); doc.addFont("Inter-Bold.ttf", "Inter", "bold");
-  doc.addFileToVFS("Cormorant-Medium.ttf", CORMORANT_MEDIUM); doc.addFont("Cormorant-Medium.ttf", "Cormorant", "normal");
-  doc.addFileToVFS("Cormorant-Bold.ttf", CORMORANT_BOLD); doc.addFont("Cormorant-Bold.ttf", "Cormorant", "bold");
+  // Headings use the stitched pixel lettering; it has one weight, so bold maps to it too.
+  doc.addFileToVFS("SoraPixel.ttf", PIXEL_FONT); doc.addFont("SoraPixel.ttf", "Pixel", "normal"); doc.addFont("SoraPixel.ttf", "Pixel", "bold");
   return doc;
 }
 // Infographic look (as the listing graphics): dark ink, soft grey copy, black title bars, white cards, gold highlight.
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 const INK: RGB = [29, 29, 27], SOFT: RGB = [85, 85, 79], FAINT: RGB = [130, 130, 126], RULE: RGB = [205, 205, 200];
 const BAR: RGB = [21, 21, 21], GOLD: RGB = [246, 231, 184], ZEBRA: RGB = [246, 246, 244], EDGE: RGB = [214, 214, 210];
-function write(doc: jsPDF, s: string, x: number, y: number, size: number, opts: { bold?: boolean; serif?: boolean; align?: "left" | "center" | "right"; rgb?: RGB; maxWidth?: number; angle?: number } = {}) {
-  doc.setFont(opts.serif ? "Cormorant" : "Inter", opts.bold ? "bold" : "normal"); doc.setFontSize(size); doc.setTextColor(...(opts.rgb ?? INK));
+export function write(doc: jsPDF, s: string, x: number, y: number, size: number, opts: { bold?: boolean; serif?: boolean; align?: "left" | "center" | "right"; rgb?: RGB; maxWidth?: number; angle?: number } = {}) {
+  doc.setFont(opts.serif ? "Pixel" : "Inter", opts.bold ? "bold" : "normal"); doc.setFontSize(size); doc.setTextColor(...(opts.rgb ?? INK));
   const text = opts.maxWidth ? doc.splitTextToSize(plain(s), opts.maxWidth) as string[] : plain(s);
   doc.text(text, x, y, { align: opts.align, angle: opts.angle, lineHeightFactor: opts.serif ? 1.1 : 1.3 });
   return Array.isArray(text) ? text.length * size * .3528 * (opts.serif ? 1.1 : 1.3) : size * .3528 * (opts.serif ? 1.1 : 1.3);
 }
-// Tracked uppercase label, the infographics' label style (bold Inter, or Cormorant like the wordmark). Returns its width.
+// Tracked uppercase label, the infographics' label style (bold Inter, or the Sora Pixel stitch lettering). Returns its width.
 function capsWidth(doc: jsPDF, s: string, size: number, serif = false) {
   const t = plain(s).toUpperCase(), sp = size * .3528 * (serif ? .3 : .16);
-  if (serif) doc.setFont("Cormorant", "normal"); else doc.setFont("Inter", "bold");
+  if (serif) doc.setFont("Pixel", "normal"); else doc.setFont("Inter", "bold");
   doc.setFontSize(size);
   return doc.getTextWidth(t) + sp * Math.max(0, t.length - 1);
 }
@@ -134,7 +134,7 @@ function bar(doc: jsPDF, label: string, x: number, y: number, w: number) {
 }
 // One line, cut with an ellipsis to fit `width`.
 function fitLine(doc: jsPDF, s: string, width: number, size: number, bold = false, serif = false) {
-  if (serif) doc.setFont("Cormorant", "normal"); else doc.setFont("Inter", bold ? "bold" : "normal");
+  if (serif) doc.setFont("Pixel", "normal"); else doc.setFont("Inter", bold ? "bold" : "normal");
   doc.setFontSize(size);
   let t = plain(s);
   if (doc.getTextWidth(t) <= width) return t;
@@ -494,10 +494,10 @@ function renderInterior(patterns: Pattern[], info: BookInfo, accentHex: string, 
   m = next(false); sections.push(["Title page", 1]);
   {
     const cx = (m.left + m.right) / 2, titleW = m.width * .9, T1 = first.toUpperCase(), T2 = second.toUpperCase();
-    // The title shrinks (34 pt down to 18 pt) until it fits in four lines.
+    // The title shrinks (34 pt down to 18 pt) until it fits in three lines.
     let ts = 34;
-    const titleRows = () => { doc.setFont("Cormorant", "bold"); doc.setFontSize(ts); return [T1, T2].filter(Boolean).reduce((a, t) => a + (doc.splitTextToSize(plain(t), titleW) as string[]).length, 0); };
-    while (ts > 18 && titleRows() > 4) ts--;
+    const titleRows = () => { doc.setFont("Pixel", "bold"); doc.setFontSize(ts); return [T1, T2].filter(Boolean).reduce((a, t) => a + (doc.splitTextToSize(plain(t), titleW) as string[]).length, 0); };
+    while (ts > 18 && titleRows() > 3) ts--;
     y = m.top + 4 + ts * .3528;
     if (T1) y += write(doc, T1, cx, y, ts, { serif: true, bold: true, align: "center", maxWidth: titleW });
     if (T2) y += write(doc, T2, cx, y, ts, { serif: true, bold: true, align: "center", maxWidth: titleW, rgb: accent });
@@ -1111,7 +1111,7 @@ function chart(doc: jsPDF, p: Pattern, x: number, y: number, w: number, h: numbe
 
 // ---------- Cover ----------
 // The shop's infographic cover look (as the cover templates in mockup.ts): a white wrap with a flat grey panel on the
-// back and front, the title in Cormorant, a black label bar, a gold-highlighted second line, a flat white card of
+// back and front, the title in Sora Pixel, a black label bar, a gold-highlighted second line, a flat white card of
 // designs and a facts row. No shadows, rounded shapes or tilt, and the spine is white with no colour block, so KDP's
 // spine and trim tolerances never show as a shifted edge. Upload mode uses the seller's own front and back images.
 type Rect = { x: number; y: number; w: number; h: number };
@@ -1202,7 +1202,7 @@ function infographicCover(doc: jsPDF, patterns: Pattern[], info: BookInfo, art: 
   y += 9 * k;
   const head = first || second;
   let fs = 52 * k;
-  doc.setFont("Cormorant", "normal"); doc.setFontSize(fs);
+  doc.setFont("Pixel", "normal"); doc.setFontSize(fs);
   while (doc.getTextWidth(plain(head)) > inner && fs > 30 * k) { fs -= 2; doc.setFontSize(fs); }
   y += fs * .3528 * .78;
   y += write(doc, head, cx, y, fs, { serif: true, align: "center", maxWidth: inner }) - lineH(fs) + 6 * k;
@@ -1212,7 +1212,7 @@ function infographicCover(doc: jsPDF, patterns: Pattern[], info: BookInfo, art: 
   y += barH;
   if (first && second) {
     let hs = 30 * k;
-    doc.setFont("Cormorant", "normal"); doc.setFontSize(hs);
+    doc.setFont("Pixel", "normal"); doc.setFontSize(hs);
     while (doc.getTextWidth(plain(second)) > inner && hs > 16 * k) { hs -= 1; doc.setFontSize(hs); }
     const w = doc.getTextWidth(plain(second)), hm = hs * .3528;
     y += 6 * k + hm * .75;

@@ -1,6 +1,6 @@
 // Amazon A+ content images for a KDP pattern book (1940 × 1200, twice the 970 × 600 module): split panels joined by a
 // cross-stitch pixel seam, open-book spreads of real interior pages, page cards and chart close-ups, in the book's
-// accent colour with Inter for copy and Cormorant for display lines. The caller supplies already-loaded images.
+// accent colour with Inter for copy and the Sora Pixel stitch lettering for display lines. The caller supplies already-loaded images.
 import type { Pattern } from "./types";
 import { hoopInches, stitchedCanvas, usedThreads } from "./kdp";
 import { INTER_BOLD, INTER_REGULAR } from "./fonts-inter";
@@ -9,7 +9,7 @@ import { drawDisplay, loadMockupTextures } from "./mockup";
 
 type Img = CanvasImageSource & { width: number; height: number };
 const W = 1940, H = 1200;
-const SANS = "'Book Inter', Inter, 'Helvetica Neue', Arial, sans-serif", SERIF = "'Cormorant Garamond', Georgia, serif";
+const SANS = "'Book Inter', Inter, 'Helvetica Neue', Arial, sans-serif", SERIF = "'Sora Pixel', monospace";
 const INK = "#1d1d1b", NIGHT = "#202326", PAPER = "#e6e5e1";
 
 function canvas(w: number, h: number) {
@@ -120,7 +120,7 @@ function zoom(ctx: CanvasRenderingContext2D, page: Img, sx: number, sy: number, 
   ctx.restore();
 }
 // The front cover standing up: shadow, a light catch along the spine edge.
-function standingCover(ctx: CanvasRenderingContext2D, cover: Img, cx: number, cy: number, h: number, angle = -.03) {
+export function standingCover(ctx: CanvasRenderingContext2D, cover: Img, cx: number, cy: number, h: number, angle = -.03) {
   const w = h * cover.width / cover.height;
   ctx.save(); ctx.translate(cx, cy); ctx.rotate(angle);
   shadowed(ctx, () => ctx.drawImage(cover, -w / 2, -h / 2, w, h), 60, 24, 34, .55);
@@ -152,6 +152,7 @@ function loadFonts() {
     ...([[INTER_REGULAR, "400 500"], [INTER_BOLD, "600 900"]] as const).map(([data, weight]) =>
       new FontFace("Book Inter", `url(data:font/ttf;base64,${data})`, { weight }).load().then(f => { document.fonts.add(f); })),
     new FontFace("Book Inter", `url(data:font/ttf;base64,${INTER_BOLD})`, { weight: "600 900", style: "italic" }).load().then(f => { document.fonts.add(f); }),
+    new FontFace("Sora Pixel", "url(/fonts/SoraPixel.ttf)", { weight: "100 900" }).load().then(f => { document.fonts.add(f); }),
   ]).then(() => undefined, () => { fonts = null; });
   return fonts;
 }
@@ -174,9 +175,11 @@ export async function aplusImages(b: AplusBook): Promise<[string, HTMLCanvasElem
     panels(ctx, 860, acc, PAPER);
     standingCover(ctx, b.cover, 430, 600, 960);
     pageCard(ctx, page(0).spec, 1140, 480, 400, -.05); pageCard(ctx, page(1).chart, 1700, 490, 400, .05); pageCard(ctx, page(0).chart, 1420, 450, 400, .01);
-    text(ctx, String(n), 990, 1080, `600 210px ${SERIF}`, acc);
+    // A light accent (e.g. a cream cover's own tone) vanishes on the paper side, so the count falls back to ink.
+    const count = onAcc === "#fff" ? acc : INK;
+    text(ctx, String(n), 990, 1080, `600 210px ${SERIF}`, count);
     ctx.font = `600 210px ${SERIF}`; const nw = ctx.measureText(String(n)).width;
-    text(ctx, n === 1 ? "Design" : "Designs", 1010 + nw, 1076, `700 84px ${SANS}`, acc, { max: 1880 - 1010 - nw });
+    text(ctx, n === 1 ? "Design" : "Designs", 1010 + nw, 1076, `700 84px ${SANS}`, count, { max: 1880 - 1010 - nw });
     out.push(["cover", c]);
   }
   // 2. Inside this book: the contents list on the accent panel with a big stitched design, an open spread beside it.

@@ -109,7 +109,8 @@ test("PDF branding: account brand replaces SoraStitch; a pattern's own shop name
   try{
     setBrandSource(()=>({name:"MoonThread",url:"moonthread.etsy.com"}));
     const pages=await pdfText(blocks(40,30)),all=pages.join(" ");
-    assert.ok(pages[0].replace(/\s+/g,"").includes("MOONTHREAD"),"cover wordmark");
+    // Other shops' covers show the name as written, not SoraStitch's tracked capitals. The footer names the shop too, so it is left out.
+    assert.match(pages[0].replaceAll("© MoonThread",""),/MoonThread/,"cover wordmark");
     pages.forEach((t,i)=>assert.ok(t.includes("© MoonThread - "+copyrightLine("moonthread.etsy.com")),`footer on page ${i+1}`));
     assert.doesNotMatch(all,/sorastitch|SORA STITCH/i);
     const mupdf=await import("mupdf"),own=createPatternPdf(blocks(40,30),{...DEFAULT_PDF_SETTINGS,shopName:"Pine Hollow",shopUrl:"pinehollow.com"});

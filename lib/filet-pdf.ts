@@ -78,18 +78,7 @@ export function createFiletPdf(p: FiletPattern, { paper = "letter" as Paper, sho
   ];
 
   // ---------- Cover ----------
-  k.page(); k.bg(); k.brand();
-  {
-    let ts = 24, tl = wrap(p.title, CW * 0.8, ts, "serif");
-    while (tl.length > 2 && ts > 14) tl = wrap(p.title, CW * 0.8, --ts, "serif");
-    const tw = CW * 0.84, tx = M + (CW - tw) / 2, th = 8.4 + details.reduce((n, r) => n + rowHeight(two, tw, r), 0);
-    const tableTop = k.H - 20 - th, titleY = tableTop - 17 - (tl.length - 1) * ts * 0.3528 * 1.15;
-    card(M - 2, 30, CW + 4, titleY - ts * 0.27 - 6 - 30);
-    artwork(M + 4, 36, CW - 8, titleY - ts * 0.27 - 10 - 36);
-    text(tl.join("\n"), k.pw() / 2, titleY, { size: ts, font: "serif", align: "center" });
-    text("Filet Crochet Pattern - chart and written row guide", k.pw() / 2, tableTop - 7, { size: 10.5, align: "center" });
-    table(tx, tableTop, tw, two, details, { highlight: [2] });
-  }
+  k.page(); k.cover(p.title, "Filet Crochet Pattern - chart and written row guide", two, details, artwork);
 
   // ---------- Before you begin ----------
   k.page(); k.bg();
@@ -220,7 +209,7 @@ export function createFiletPdf(p: FiletPattern, { paper = "letter" as Paper, sho
       let ry = y + 8.4;
       const end = table(M, y, CW, cols, group.map(cells));
       for (const row of group) { const h = hOf(row); k.checkbox(M + CW * 0.955 - 1.8, ry + h / 2 - 1.8); ry += h; }
-      text(`Odd rows right to left - even rows left to right.${used.length > 2 ? " Lacets and bars count per 2-square pair." : ""}`, k.pw() / 2, end + 6, { size: 8, color: MUTED, align: "center" });
+      k.lead(`Odd rows right to left - even rows left to right.${used.length > 2 ? " Lacets and bars count per 2-square pair." : ""}`, end + 6, { size: 8, color: MUTED });
     }
   }
 
@@ -236,7 +225,7 @@ export function createFiletPdf(p: FiletPattern, { paper = "letter" as Paper, sho
       k.page(); k.bg();
       y = k.header(`Written instructions - Rows ${group[0]}–${group[group.length - 1]}`, "Row-by-row directions for crocheters who prefer words to charts.");
       const end = table(M, y, CW, cols, group.map(cells), { size: 8.3 });
-      text(`Each row's start makes its first square; "Then" lists the squares after it. OM = ch 2, sk 2, ${dc} in next st - SB = ${dc} in next 3 sts.`, k.pw() / 2, end + 6, { size: 8, color: MUTED, align: "center" });
+      k.lead(`Each row's start makes its first square; "Then" lists the squares after it. OM = ch 2, sk 2, ${dc} in next st - SB = ${dc} in next 3 sts.`, end + 6, { size: 8, color: MUTED });
     }
   }
 
@@ -258,7 +247,7 @@ export function createFiletPdf(p: FiletPattern, { paper = "letter" as Paper, sho
     for (let j = 1; j <= 5; j++) k.rule(M + 4, ty + j * 8.5, k.pw() - M - 4);
     y += h + 10;
   }
-  text(wrap(`Digital pattern only. No physical item is included. © ${new Date().getFullYear()} ${shop}. ${copyrightLine(brand().url)}. Pattern files may not be redistributed or resold.`, CW, 8).join("\n"), k.pw() / 2, y, { size: 8, color: MUTED, align: "center" });
+  k.lead(wrap(`Digital pattern only. No physical item is included. © ${new Date().getFullYear()} ${shop}. ${copyrightLine(brand({ shopName: shop }).url)}. Pattern files may not be redistributed or resold.`, CW, 8).join("\n"), y, { size: 8, color: MUTED });
 
   k.footers();
   return doc;

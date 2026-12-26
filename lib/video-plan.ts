@@ -5,3 +5,5 @@ export function videoPages(total: number): number[] {
 }
 /** The square video lasts 6 seconds, however many pages it scrolls through. */
 export const VIDEO_DURATION_MS = 6000;
+/** A bundle's video first holds on all its designs for 2 seconds more. */
+export const bundleHoldMs = (designs: number) => designs > 1 ? 2000 : 0;

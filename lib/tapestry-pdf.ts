@@ -42,8 +42,7 @@ function artwork(k: Kit, spec: ChartSpec, x: number, y: number, w: number, h: nu
 const PANEL_ONLY = ", panel only (rod and cord not included)";
 const formatRow = (p: TapestryPattern): Cell[][] => { const pr = getPreset(p.preset); return pr ? [[{ text: "Format", bold: true }, `${pr.label} - target ${pr.ratio.width}:${pr.ratio.height} panel, straight rectangular bottom (rounded to whole stitches and rows)`]] : []; };
 function cover(k: Kit, p: TapestryPattern, spec: ChartSpec, s: ReturnType<typeof tapestryStats>, fileTitle: string) {
-  const { M, CW, text, wrap, card, table, rowHeight } = k;
-  k.page(); k.bg(); k.brand();
+  k.page();
   const two: Col[] = [{ title: "Pattern details", w: 0.34 }, { title: "", w: 0.66 }], rows: Cell[][] = [
     [{ text: "Design size", bold: true }, `${p.width} stitches wide x ${p.height} ${rowWord(p).toLowerCase()}s high`],
     ...formatRow(p),
@@ -54,15 +53,7 @@ function cover(k: Kit, p: TapestryPattern, spec: ChartSpec, s: ReturnType<typeof
     [{ text: "Skill level", bold: true }, complexity(p).text],
     [{ text: "Where to find", bold: true }, `${fileTitle === "Pattern graph" ? "This file" : `${productSlug(p.title, "tapestry-crochet")}-pattern-graph.pdf`}: complete chart p. 1, gauge and materials p. 3, technique p. 4, finishing and hanging p. 5`],
   ];
-  let ts = 24, tl = wrap(p.title, CW * 0.8, ts, "serif");
-  while (tl.length > 2 && ts > 14) tl = wrap(p.title, CW * 0.8, --ts, "serif");
-  const tw = CW * 0.84, tx = M + (CW - tw) / 2, th = 8.4 + rows.reduce((n, r) => n + rowHeight(two, tw, r), 0);
-  const tableTop = k.H - 20 - th, titleY = tableTop - 17 - (tl.length - 1) * ts * 0.3528 * 1.15;
-  card(M - 2, 30, CW + 4, titleY - ts * 0.27 - 6 - 30);
-  artwork(k, spec, M + 4, 36, CW - 8, titleY - ts * 0.27 - 10 - 36);
-  text(tl.join("\n"), k.pw() / 2, titleY, { size: ts, font: "serif", align: "center" });
-  text(`Crochet Tapestry Pattern - ${fileTitle}`, k.pw() / 2, tableTop - 7, { size: 10.5, align: "center" });
-  table(tx, tableTop, tw, two, rows, { highlight: [2] });
+  k.cover(p.title, `Crochet Tapestry Pattern - ${fileTitle}`, two, rows, (x, y, w, h) => artwork(k, spec, x, y, w, h));
 }
 // Colour key as a floss-palette table: swatch with its chart symbol, name, yarn, stitch count, yarn estimate.
 function yarnKey(k: Kit, p: TapestryPattern, rgb: RGB[], s: ReturnType<typeof tapestryStats>, y: number, compact = false) {
@@ -115,8 +106,8 @@ export function createTapestryGraphPdf(p: TapestryPattern, o: Opts = {}): jsPDF 
   {
     const pw = k.pw(), top = 18, availW = pw - 2 * M - 26, availH = k.ph() - top - 34, c = Math.min(availW / p.width, availH / p.height), x0 = (pw - p.width * c) / 2;
     // Squares too small for symbols: call it an overview and point to the enlarged sections.
-    text(`${p.title} - ${c < 2.2 ? "complete chart overview" : "complete pattern graph"}`, k.pw() / 2, 10, { size: 11, font: "serif", align: "center" });
-    if (c < 2.2) text(`Squares are small at this size: print ${productSlug(p.title, "tapestry-crochet")}-pattern-graph-several-pages.pdf for enlarged sections.`, k.pw() / 2, 14.5, { size: 7.5, align: "center", color: MUTED });
+    k.lead(`${p.title} - ${c < 2.2 ? "complete chart overview" : "complete pattern graph"}`, 10, { size: 11, font: "serif" });
+    if (c < 2.2) k.lead(`Squares are small at this size: print ${productSlug(p.title, "tapestry-crochet")}-pattern-graph-several-pages.pdf for enlarged sections.`, 14.5, { size: 7.5, color: MUTED });
     // Flat rows put their numbers on alternate sides, so every row fits a number once two rows clear the text.
     drawChart(k, spec, { x: 1, row: 1, w: p.width, h: p.height }, x0, top + 2, c, { rowEvery: (p.worked === "flat" ? 2 : 1) * c >= 1.6 ? 1 : 0 });
     legend(k, p, rgb, k.ph() - 24, `${READ(p)} - stitches counted from the right`);
@@ -140,7 +131,7 @@ export function createTapestryGraphPdf(p: TapestryPattern, o: Opts = {}): jsPDF 
     text(p.worked === "round" ? "chains, joined into a ring" : `chains (${p.width} sc + 1 to turn)`, M + lw / 2, bottom - 8, { size: 8, bold: true, align: "center" });
     y = bottom + 8;
   }
-  text("Colour key", k.pw() / 2, y + 4, { size: 18, font: "serif", align: "center" }); y += 9;
+  k.lead("Colour key", y + 4, { size: 18, font: "serif" }); y += 9;
   y = yarnKey(k, p, rgb, s, y) + 8;
   {
     const body = `This pattern is worked in single crochet. Start with the foundation colour; join each other colour at the start of the ${word.toLowerCase()} where it first appears (the instructions say "Join") and carry it through every ${word.toLowerCase()} after that. ${p.worked === "round" ? "Every round is worked right to left with the right side facing." : "Row 1 is a right-side (RS) row worked right to left from the lower-right corner; Row 2 is a wrong-side (WS) row worked left to right, and so on."} Each colour has its own symbol on the chart. The pattern graph, the graph on several pages, the colour blocks and the written instructions all show exactly the same stitches - use whichever you prefer.`;
@@ -192,7 +183,7 @@ function finishing(k: Kit, p: TapestryPattern, shop: string) {
   const nh = 60, ty = titledCard("Project notes", M, y, CW, nh);
   for (let j = 1; j <= 5; j++) k.rule(M + 4, ty + j * 8.5, k.pw() - M - 4);
   y += nh + 10;
-  text(wrap(`Digital pattern only. No physical item is included. © ${new Date().getFullYear()} ${shop}. ${copyrightLine(brand().url)}. Pattern files may not be redistributed or resold.`, CW, 8).join("\n"), k.pw() / 2, y, { size: 8, color: MUTED, align: "center" });
+  k.lead(wrap(`Digital pattern only. No physical item is included. © ${new Date().getFullYear()} ${shop}. ${copyrightLine(brand({ shopName: shop }).url)}. Pattern files may not be redistributed or resold.`, CW, 8).join("\n"), y, { size: 8, color: MUTED });
 }
 
 // ---------- 2. Pattern graph on several pages ----------
@@ -263,16 +254,16 @@ export function createTapestryColorBlocksPdf(p: TapestryPattern, o: Opts = {}): 
     k.checkbox(RX + 3.5, y + L.h / 2 - 1.8);
     return L.h;
   };
-  const headBar = (y: number) => { k.bar(M, y, CW, 8.4); text(word, M + 2.5, y + 5.5, { size: 8.5, bold: true, color: WHITE }); text("Colour blocks in working order (number = sc in that colour)", LX, y + 5.5, { size: 8.5, bold: true, color: WHITE }); text("Done", k.pw() - M - 2.5, y + 5.5, { size: 8.5, bold: true, color: WHITE, align: "right" }); return y + 8.4; };
+  const headBar = (y: number) => { k.bar(M, y, CW, 8.4); text(word, M + 2.5, y + 5.5, { size: 8.5, bold: true, color: k.headInk }); text("Colour blocks in working order (number = sc in that colour)", LX, y + 5.5, { size: 8.5, bold: true, color: k.headInk }); text("Done", k.pw() - M - 2.5, y + 5.5, { size: 8.5, bold: true, color: k.headInk, align: "right" }); return y + 8.4; };
   // How to read
   k.page(); k.bg();
   let y = k.header("How to read the colour blocks", "Each box is a run of stitches in one colour.");
   y = noteCard(k, "Reading a line", `Every line is one ${word.toLowerCase()}. Work the boxes in order from left to right on the page: the colour of the box is the yarn to use, the number inside is how many single crochet to work in that colour. The direction under the ${word.toLowerCase()} name is the way you travel across the chart (${READ(p).toLowerCase()}). Where a ${word.toLowerCase()} says "Join", add that colour at the start of the ${word.toLowerCase()} and carry it to the end of the pattern. If the boxes wrap onto another printed line, continue the same ${word.toLowerCase()}: ${p.worked === "round" ? "join" : "turn"} only after the full ${p.width} sc. Tick the box at the end of each ${word.toLowerCase()} when it is done.`, y) + 6;
-  text(`Example - your first ${word.toLowerCase()}s`, k.pw() / 2, y + 4, { size: 14, font: "serif", align: "center" }); y += 8;
+  k.lead(`Example - your first ${word.toLowerCase()}s`, y + 4, { size: 14, font: "serif" }); y += 8;
   y = headBar(y);
   allRows(p).slice(0, 3).forEach((r, i) => { y += drawRow(r, y, i % 2 === 1); });
   y += 8;
-  text("Colour key", k.pw() / 2, y + 4, { size: 18, font: "serif", align: "center" }); y += 9;
+  k.lead("Colour key", y + 4, { size: 18, font: "serif" }); y += 9;
   y = yarnKey(k, p, rgb, s, y) + 8;
   foundationCard(k, p, y);
   // Rows

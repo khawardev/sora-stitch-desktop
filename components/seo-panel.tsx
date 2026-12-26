@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Check, Close as X, Copy, Download, Plus, Search, Spinner as LoaderCircle } from "@/components/ui/icons";
 import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_SEO_KEYWORDS, SEO_KEYWORDS_KEY, mergeKeywords, normalizeKeyword, seoText, type SeoResult } from "@/lib/seo";
 import { downloadBlob } from "@/lib/image";
+import { brand, writesSeo } from "@/lib/brand";
 
 // Keywords the user added; the built-in seed list always comes first.
 export function loadSavedKeywords(): string[] {
@@ -36,7 +37,11 @@ function Field({ label, action, children }: { label: string; action?: React.Reac
 }
 
 // Listing SEO from the pattern PDF: title, description and 13 tags, with the keywords each result used.
-export function SeoPanel({ seo, stale, busy, disabled, filename, saved, onSavedChange, onGenerate, bare = false, intro = "Reads the pattern PDF and writes one title, a description and 13 tags. Added to the zip as a text file." }: {
+// Whether the active shop (or a pattern's own shop) gets Etsy SEO. The server does not know the shop, so it renders "yes" first.
+export const useWritesSeo = (settings?: { shopName?: string }) => useSyncExternalStore(noSubscription, () => writesSeo(brand(settings).name), () => true);
+const noSubscription = () => () => {};
+
+export function SeoPanel({ seo, stale, busy, disabled, filename, saved, onSavedChange, onGenerate, bare = false, intro = "Reads the pattern PDF and writes one title, a description and 13 tags. Added to the download as a text file." }: {
   seo: SeoResult | null; stale: boolean; busy: boolean; disabled: boolean; filename: string; intro?: string;
   saved: string[]; onSavedChange: (next: string[]) => void; onGenerate: () => void;
   /** Inside a frame titled "Etsy SEO": no own heading or top rule. */

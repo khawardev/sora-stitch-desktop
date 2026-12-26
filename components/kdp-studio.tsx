@@ -15,14 +15,14 @@ import { ThreadPicker } from "@/components/thread-picker";
 import { NativeSelect as Select } from "@/components/ui/native-select";
 import { openPdf, renderPdfPage } from "@/lib/bundle";
 import { convertAsync } from "@/lib/convert-async";
-import { downloadBlob, loadImage, readFile } from "@/lib/image";
+import { downloadBlob, downloadFolder, loadImage, readFile } from "@/lib/image";
 import { getStitchStyle } from "@/lib/stitch-texture";
 import { ACCENTS, applySwaps, BLEED, BOOK_ART, bookMockups, type BookArtKey, bookTitle, renderBookMockups, swapThread, coverSize, DEFAULT_ACCENT, stitchedCanvas, createCoverPdf, createInteriorPdf, MAX_MINI_STITCHES, maxPages, panelDpi, PAPERS, printedPages, spineHasText, TRIMS, usedThreads, type BookInfo, type CoverArt, type InteriorBook, type Paper, type Trim } from "@/lib/kdp";
 import { displayDesignInches, EDITOR_SETTINGS, FRAME_PRESETS, type ConversionSettings, type Pattern, type Thread } from "@/lib/types";
 import { COVER_DEFAULTS, coverTitle, coverTone, drawBookCover, jpegWithDpi, loadCoverFonts } from "@/lib/book-cover";
 import { loadKdpProject, saveKdpProject, parseKdpProject, serializeKdpProject, type KdpCoverDesign, type KdpProject, type KdpDesign as Design, type KdpSettings as Settings, type KdpUpload } from "@/lib/kdp-project";
 import { safeFilename, trimPattern } from "@/lib/pattern";
-import { zipFiles, type ZipEntry } from "@/lib/zip";
+import type { ZipEntry } from "@/lib/zip";
 
 // Amazon KDP book: upload designs → mini cross-stitch patterns (edited in the full pattern editor) → a live preview of the
 // interior and cover that rebuilds on every change → interior and cover PDFs for KDP.
@@ -33,7 +33,7 @@ const PREVIEW_DPI = 100, REBUILD_DELAY = 700, SAVE_DELAY = 500, EDITING_SAVE_DEL
 // A leading file-order number ("14 Gift Filled Stocking", "03. Wreath") is not part of the name.
 const unnumbered = (s: string) => s.replace(/^\d+[\s.)_-]*(?=\D)/, "");
 // A readable default name: "blue-bird_2.png" → "Blue Bird 2"; "07-wreath.png" → "Wreath"; camera or hash names ("IMG_2041", "9346a66…") → "Pattern 3".
-function designName(file: string, n: number) {
+export function designName(file: string, n: number) {
   const base = unnumbered(file.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim());
   if (!base || /^[0-9a-f]{12,}$/i.test(base.replace(/ /g, "")) || /^(img|dsc|pxl|screenshot|image|photo)\b/i.test(base) || !/[a-z]{3}/i.test(base)) return `Pattern ${n}`;
   return base.replace(/\b\w/g, c => c.toUpperCase()).slice(0, 60);
@@ -68,7 +68,7 @@ async function designedFront(d: KdpCoverDesign, info: BookInfo, accent: string, 
 const HEX = /^#[\da-f]{6}$/i;
 // The stitched (Aida) look of the pattern for the card, edge to edge.
 const previews = new WeakMap<Pattern, { style: string; url: string }>();
-function stitchedPreview(p: Pattern) {
+export function stitchedPreview(p: Pattern) {
   const style = getStitchStyle(), cached = previews.get(p);
   if (cached?.style === style) return cached.url;
   const url = stitchedCanvas(p, false, Math.max(6, Math.ceil(480 / Math.max(p.width, p.height)))).toDataURL("image/jpeg", .9);
@@ -77,7 +77,7 @@ function stitchedPreview(p: Pattern) {
 }
 // The card's stitched preview, drawn once the card nears the view and the browser is idle, so loading, adding or typing
 // in a big book never waits on dozens of thumbnails.
-function StitchedThumb({ pattern }: { pattern: Pattern }) {
+export function StitchedThumb({ pattern }: { pattern: Pattern }) {
   const [url, setUrl] = useState(() => previews.get(pattern)?.style === getStitchStyle() ? previews.get(pattern)!.url : "");
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -97,7 +97,7 @@ function StitchedThumb({ pattern }: { pattern: Pattern }) {
 // A stable number per pattern object, so memo keys can tell when a pattern really changed.
 const patternIds = new WeakMap<Pattern, number>();
 let nextPatternId = 0;
-const patternId = (p: Pattern) => { let id = patternIds.get(p); if (id === undefined) patternIds.set(p, id = ++nextPatternId); return id; };
+export const patternId = (p: Pattern) => { let id = patternIds.get(p); if (id === undefined) patternIds.set(p, id = ++nextPatternId); return id; };
 // The pattern with the card's title, kept as the same object while neither changes (the PDF previews cache by object).
 const titled = new WeakMap<Pattern, Pattern>();
 function withTitle(p: Pattern, title: string) {
@@ -459,7 +459,7 @@ export function KdpStudio() {
         const blob = await new Promise<Blob | null>(r => c.toBlob(r, "image/png"));
         if (blob) files.push({ name: `${base}-aplus-${i + 1}-${name}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
       }
-      downloadBlob(zipFiles(files), `${base}-amazon-aplus.zip`);
+      await downloadFolder(files, `${base}-amazon-aplus`);
     } catch (e) { setError(message(e)); } finally { setBusy(""); }
   }
 

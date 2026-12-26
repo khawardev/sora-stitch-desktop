@@ -11,9 +11,8 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect as Select } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { clamp01, DEFAULT_DESCRIPTION, DEFAULT_TITLE, frame, itemNumber, layerBox, listingCsv, listingText, parseKeywords, missingCopyFields, validRange, RATIOS, type Copy, type Fit, type Layer, type Range, type Ratio } from "@/lib/bulk-editor";
-import { downloadBlob, jpegDataUrl, readFile } from "@/lib/image";
+import { downloadBlob, downloadFolder, jpegDataUrl, readFile } from "@/lib/image";
 import { runPool } from "@/lib/run-pool";
-import { zipFiles } from "@/lib/zip";
 import { jsonBody } from "@/lib/api-client";
 
 // Bulk image editor: upload many photos, frame them to one ratio, drag logos onto them (one shared layout, or a custom
@@ -233,7 +232,7 @@ export function BulkEditorStudio() {
       }
       files.push({ name: "listings.csv", data: encoder.encode(listingCsv(items.map((item, index) => ({ n: n(index), file: fileName(index), source: item.name, copy: item.copy })))) });
       files.push({ name: "listings.txt", data: encoder.encode(items.map((item, index) => listingText(n(index), item.copy)).join("\n----------\n\n")) });
-      downloadBlob(zipFiles(files), `images-${n(0)}-${n(items.length - 1)}.zip`);
+      await downloadFolder(files, `images-${n(0)}-${n(items.length - 1)}`);
       set({ lastEnd: n(items.length - 1) });
     } catch (e) { setError(e instanceof Error ? e.message : "The download could not be made."); }
     setZipping(false);
@@ -350,7 +349,7 @@ export function BulkEditorStudio() {
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" disabled={generating || !missing.length} onClick={() => void generate(missing)}>{generating ? <LoaderCircle className="animate-spin" /> : <Sparkles />}{generating ? "Generating title & description…" : missing.length ? `Generate missing copy (${missing.length})` : "All copy complete"}</Button>
                 {generating ? <Button size="sm" variant="outline" onClick={stop}><X />Stop</Button> : null}
-                <Button size="sm" variant="outline" disabled={zipping} onClick={() => void downloadAll()}>{zipping ? <LoaderCircle className="animate-spin" /> : <Download />}Download all (ZIP)</Button>
+                <Button size="sm" variant="outline" disabled={zipping} onClick={() => void downloadAll()}>{zipping ? <LoaderCircle className="animate-spin" /> : <Download />}Download all</Button>
                 <Button size="sm" variant="outline" onClick={downloadCsv}><FileText />CSV</Button>
                 <Button size="sm" variant="ghost" disabled={generating || zipping} onClick={clearAll}><Trash2 />Clear</Button>
               </div>

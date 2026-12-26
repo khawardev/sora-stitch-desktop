@@ -5,8 +5,7 @@ import { Download, Trash } from "@/components/ui/icons";
 import { Frame } from "@/components/ui/frame-card";
 import { ImageDropzone } from "@/components/ui/image-dropzone";
 import { ToolHeading, ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } from "@/components/ui/tool-layout";
-import { downloadBlob } from "@/lib/image";
-import { zipFiles } from "@/lib/zip";
+import { downloadBlob, downloadFolder } from "@/lib/image";
 
 // Plain file box: images stay in the browser and download byte-for-byte as uploaded.
 type Item = { file: File; url: string };
@@ -15,12 +14,12 @@ export function FilesStudio() {
   const [items, setItems] = useState<Item[]>([]);
   const add = (files: File[]) => setItems(prev => [...prev, ...files.map(file => ({ file, url: URL.createObjectURL(file) }))]);
   const remove = (item: Item) => { URL.revokeObjectURL(item.url); setItems(prev => prev.filter(i => i !== item)); };
-  const downloadZip = async () => downloadBlob(zipFiles(await Promise.all(items.map(async ({ file }) => ({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) })))), "images.zip");
+  const downloadZip = async () => await downloadFolder(await Promise.all(items.map(async ({ file }) => ({ name: file.name, data: new Uint8Array(await file.arrayBuffer()) }))), "images");
 
   return (
     <ToolLayout columns="page">
-      <ToolHeading title="Image files" description="Download your images as uploaded, one by one or as a zip.">
-        <Button disabled={!items.length} onClick={() => void downloadZip()}><Download />Download zip</Button>
+      <ToolHeading title="Image files" description="Download your images as uploaded, one by one or all together.">
+        <Button disabled={!items.length} onClick={() => void downloadZip()}><Download />Download all</Button>
       </ToolHeading>
       <ToolSidebar>
         <ToolPanel title="Upload" meta={items.length ? `${items.length} images` : null}>
@@ -39,7 +38,7 @@ export function FilesStudio() {
               </div>
             </figure>
           ))}
-        </div></Frame> : <Frame title="Images"><p className="py-10 text-center text-muted-foreground">Uploaded images show here, ready to download one by one or as a zip.</p></Frame>}
+        </div></Frame> : <Frame title="Images"><p className="py-10 text-center text-muted-foreground">Uploaded images show here, ready to download one by one or all together.</p></Frame>}
       </ToolWorkspace>
     </ToolLayout>
   );

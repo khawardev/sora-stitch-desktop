@@ -15,18 +15,18 @@ import { Slider } from "@/components/ui/slider";
 import { Alert } from "@/components/ui/status-alert";
 import { CanvasToolbar, Hint, ToolDisclosure, ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } from "@/components/ui/tool-layout";
 import { SideHandles, sideColumns, sideProps, useSidePanels } from "@/components/ui/side-panels";
-import { downloadBlob, loadImage, readFile } from "@/lib/image";
+import { downloadBlob, downloadFolder, loadImage, readFile } from "@/lib/image";
 import { applyTapestryOps, blankTapestry, cleanupColours, complexity, convertToTapestry, getPreset, PRESET_PALETTE, presetArtworkPrompt, presetConv, presetConvert, presetDiffers, presetGauge, presetRows, TAPESTRY_PRESETS, type PresetConv, type TapestryPreset, artworkColours, backgroundColour, hexToRgb, MAX_COLOURS, MAX_STITCHES, parseTapestry, tapestryFilename, tapestryStats, writtenRows, YARNS, yarnPreset, type TapestryOp, type TapestryPattern, FRAME_STYLES, type FrameStyle } from "@/lib/tapestry";
 import { tapestryPdf, TAPESTRY_DOCS, type TapestryDoc } from "@/lib/tapestry-pdf";
 import { tapestryFiles, tapestryPngSpec } from "@/lib/tapestry-files";
 import { browserChartPng, pngCell } from "@/lib/craft-chart-png";
 import { productSlug } from "@/lib/craft-pdf";
-import { zipFiles } from "@/lib/zip";
 import { createScrollVideo } from "@/lib/pattern-video";
-import { renderTapestryHero, renderTapestryListing, tapestryCleanPreview, tapestryListingName, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME, TAPESTRY_LISTING, TAPESTRY_MADE_BY_ME } from "@/lib/tapestry-listing";
+import { renderTapestryHero, renderTapestryListing, tapestryCleanPreview, tapestryListingName, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME, TAPESTRY_HERO_TALL_NAME, HERO_TALL, TAPESTRY_LISTING, TAPESTRY_MADE_BY_ME } from "@/lib/tapestry-listing";
 import type { Pattern, PixelBuffer, Thread } from "@/lib/types";
 import { useSettingsHistory } from "@/hooks/use-settings-history";
-import { brand, DEFAULT_BRAND } from "@/lib/brand";
+import { brand, DEFAULT_BRAND, writesSeo } from "@/lib/brand";
+import { needsName } from "@/lib/tapestry-seo";
 import { answerDraftQueries, bundleIds, draftInUse, listDrafts, loadDraft, migrateLegacy, newDraftId, saveDraft, setBundleIds, setTabDraft, tabDraft, type DraftInfo } from "@/lib/tapestry-drafts";
 import { MAX_BUNDLE_DESIGNS } from "@/lib/bundle-prompt";
 import { seoText, type SeoResult } from "@/lib/seo";
@@ -57,6 +57,10 @@ function FrameSwatch({ style }: { style: FrameStyle }) {
     p.cells.forEach((v, i) => { ctx.fillStyle = p.palette[v].hex; ctx.fillRect(i % p.width, Math.floor(i / p.width), 1, 1); });
   }} />;
 }
+
+// The hero photo's three versions: 4:5 cover, plain 1:1, 3:4 cover.
+const HERO_FILE = { hero: "cover", heroSquare: "square", heroTall: "cover-3x4" } as const;
+const heroCanvas = (img: HTMLImageElement, size: number, kind: keyof typeof HERO_FILE, shop: string) => renderTapestryHero(null, img, size, kind === "heroSquare", shop, undefined, kind === "heroTall" ? HERO_TALL : undefined);
 
 export function TapestryStudio() {
   const [pattern, setPatternState] = useState<TapestryPattern>(() => blankTapestry(40, 40));
@@ -125,7 +129,7 @@ export function TapestryStudio() {
     const p = id === draftId.current ? pattern : loadDraft(id);
     return p ? [{ id, p, thumb: typeof document === "undefined" ? "" : tapestryCleanPreview(p, 240).toDataURL("image/png") }] : [];
   }), [bundle, pattern]);
-  useEffect(() => { void Promise.resolve().then(() => setHeroPreview(hero ? [false, true].map(sq => renderTapestryHero(pattern, hero.img, 700, sq).toDataURL("image/jpeg", 0.85)) : [])); }, [hero, pattern]);
+  useEffect(() => { void Promise.resolve().then(() => setHeroPreview(hero ? (["hero", "heroSquare", "heroTall"] as const).map(k => heroCanvas(hero.img, 700, k, brand({ shopName: shop }).name).toDataURL("image/jpeg", 0.85)) : [])); }, [hero, pattern, shop]);
   // A reloaded chart may hold hand edits; its format's conversion settings come back with it.
   function restore(p: TapestryPattern) {
     setPatternState(p); edited.current = true;
@@ -241,7 +245,7 @@ export function TapestryStudio() {
   }
 
 
-  async function download(kind: "zip" | TapestryDoc | "png" | "txt" | "json" | "listing" | "clean" | "hero" | "heroSquare" | "video") {
+  async function download(kind: "zip" | TapestryDoc | "png" | "txt" | "json" | "listing" | "clean" | "hero" | "heroSquare" | "heroTall" | "video") {
     setError(""); setDone(""); setBusy(true);
     // Lets React paint the step before the next synchronous render (PDFs, photos) blocks the page.
     const progress = (m: string) => { setStep(m); return new Promise(r => setTimeout(r, 0)); };
@@ -254,7 +258,7 @@ export function TapestryStudio() {
         await progress("Naming the design");
         p = await nameTapestry(p, designName); renameDraft(id, p, pattern);
       }
-      const slug = productSlug(p.title, "tapestry-crochet"), o = { paper, shop: shop.trim() || brand().name };
+      const slug = productSlug(p.title, "tapestry-crochet"), o = { paper, shop: brand({ shopName: shop }).name };
       // Everything for the listing in one zip, like the cross stitch export: package files, mockups folder, SEO.
       if (kind === "zip") {
         const seo = withSeo(o.shop) ? listingSeo(p, () => requestSeo(p, o.shop)) : null;
@@ -263,20 +267,19 @@ export function TapestryStudio() {
         const files = (await tapestryFiles(p, browserChartPng, o)).map(f => ({ ...f, name: `${slug}-order-download/${f.name}` }));
         files.push(...await listingPhotos(p, o.shop, progress)); // listing photos sit in the zip's main folder; only the buyer files get a folder
         if (seo) { await progress("Waiting for Etsy SEO"); files.push({ name: `${slug}-etsy-seo.txt`, data: new TextEncoder().encode(seoText(await seo)) }); }
-        await progress("Zipping files");
-        downloadBlob(zipFiles(files), `${slug}-tapestry-pattern.zip`);
-        setDone(`All files ready in one zip: ${TAPESTRY_DOCS.length} PDFs and the numbered chart in the ${slug}-order-download folder, ${TAPESTRY_LISTING.length + (hero ? 2 : 0)} listing photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""} in the main folder.`);
+        await progress("Saving files");
+        await downloadFolder(files, `${slug}-tapestry-pattern`);
+        setDone(`All files ready: ${TAPESTRY_DOCS.length} PDFs and the numbered chart in the ${slug}-order-download folder, ${TAPESTRY_LISTING.length + (hero ? 3 : 0)} listing photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""} in the main folder.`);
       }
       else if (kind === "png") downloadBlob(new Blob([(await browserChartPng(tapestryPngSpec(p), pngCell(p.width, p.height))) as BlobPart], { type: "image/png" }), `${slug}-numbered-chart.png`);
       else if (kind === "video") { const v = await listingVideo(p, o.shop, progress); downloadBlob(v.blob, `${slug}-video.${v.extension}`); setDone("Listing video ready (1:1)."); }
-      else if (kind === "hero") { if (hero) downloadBlob(await canvasBlob(renderTapestryHero(p, hero.img), "image/jpeg"), `${slug}-hero-cover.jpg`); }
-      else if (kind === "heroSquare") { if (hero) downloadBlob(await canvasBlob(renderTapestryHero(p, hero.img, 2000, true), "image/jpeg"), `${slug}-hero-square.jpg`); }
+      else if (kind === "hero" || kind === "heroSquare" || kind === "heroTall") { if (hero) downloadBlob(await canvasBlob(heroCanvas(hero.img, 2000, kind, o.shop), "image/jpeg"), `${slug}-hero-${HERO_FILE[kind]}.jpg`); }
       else if (kind === "clean") downloadBlob(await canvasBlob(tapestryCleanPreview(p), "image/png"), `${slug}-preview.png`);
       else if (kind === "listing") {
         const seo = withSeo(o.shop) ? listingSeo(p, () => requestSeo(p, o.shop)) : null, files = await listingPhotos(p, o.shop, progress);
         if (seo) { await progress("Waiting for Etsy SEO"); files.push({ name: `${slug}-etsy-seo.txt`, data: new TextEncoder().encode(seoText(await seo)) }); }
-        downloadBlob(zipFiles(files), `${slug}-listing.zip`);
-        setDone(`Listing zip ready: ${TAPESTRY_LISTING.length + (hero ? 2 : 0)} photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""}.`);
+        await downloadFolder(files, `${slug}-listing`);
+        setDone(`Listing files ready: ${TAPESTRY_LISTING.length + (hero ? 3 : 0)} photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""}.`);
       }
       else if (kind === "txt") downloadBlob(new Blob([[p.title, "", ...writtenRows(p)].join("\n")], { type: "text/plain" }), `${slug}-written-instructions.txt`);
       else if (kind === "json") downloadBlob(new Blob([JSON.stringify(p)], { type: "application/json" }), `${tapestryFilename(p.title)}.tapestry.json`);
@@ -287,6 +290,11 @@ export function TapestryStudio() {
     const image = tapestryCleanPreview(p, 512).toDataURL("image/png");
     const response = await fetch("/api/pattern-name", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }) });
     const data = await response.json().catch(() => null);
+    // Fable & Row works without an AI key: a real title of its own is kept, else ask for one.
+    if ((!response.ok || !data?.name) && !writesSeo(shop)) {
+      if (p.title.trim() && !needsName(p.title)) return p.title;
+      throw new Error("Type a title under Pattern, then try again.");
+    }
     if (!response.ok || !data?.name) throw new Error(`Could not name the design (${data?.error || "try again"}). Type a title under Pattern instead.`);
     return String(data.name);
   }
@@ -299,8 +307,8 @@ export function TapestryStudio() {
     const files = [];
     if (hero) {
       await progress("Creating hero cover from your photo");
-      files.push({ name: `${TAPESTRY_HERO_NAME}.jpg`, data: new Uint8Array(await (await canvasBlob(renderTapestryHero(p, hero.img), "image/jpeg")).arrayBuffer()) });
-      files.push({ name: `${TAPESTRY_HERO_SQUARE_NAME}.jpg`, data: new Uint8Array(await (await canvasBlob(renderTapestryHero(p, hero.img, 2000, true), "image/jpeg")).arrayBuffer()) });
+      for (const [kind, name] of [["hero", TAPESTRY_HERO_NAME], ["heroSquare", TAPESTRY_HERO_SQUARE_NAME], ["heroTall", TAPESTRY_HERO_TALL_NAME]] as const)
+        files.push({ name: `${name}.jpg`, data: new Uint8Array(await (await canvasBlob(heroCanvas(hero.img, 2000, kind, shopName), "image/jpeg")).arrayBuffer()) });
     }
     for (let i = 0; i < TAPESTRY_LISTING.length; i++) {
       await progress(`Creating listing photo ${i + 1} of ${TAPESTRY_LISTING.length}: ${TAPESTRY_LISTING[i].label}`);
@@ -334,7 +342,7 @@ export function TapestryStudio() {
       for (let attempt = 1; ; attempt++) {
         setSeoStatus(attempt === 1 ? "Writing Etsy SEO: title, description and 13 tags" : `Etsy SEO: retrying (attempt ${attempt} of 3)`);
         try { const r = await request(); setSeoStatus("Etsy SEO ready"); return r; }
-        catch (e) { if (attempt >= 3) { setSeoStatus(""); throw new Error(`Etsy SEO could not be written, so no zip was made: ${message(e)}`); } }
+        catch (e) { if (attempt >= 3) { setSeoStatus(""); throw new Error(`Etsy SEO could not be written, so nothing was saved: ${message(e)}`); } }
       }
     })();
     seo.catch(() => {}); // awaited by the caller; avoids an unhandled rejection meanwhile
@@ -370,7 +378,7 @@ export function TapestryStudio() {
         }
         list.push(p);
       }
-      const name = bundleName.trim() || "Tapestry Crochet Pattern Bundle", slug = productSlug(name, "tapestry-crochet-bundle"), o = { paper, shop: shop.trim() || brand().name };
+      const name = bundleName.trim() || "Tapestry Crochet Pattern Bundle", slug = productSlug(name, "tapestry-crochet-bundle"), o = { paper, shop: brand({ shopName: shop }).name };
       const previews = list.map(p => tapestryCleanPreview(p, 512).toDataURL("image/jpeg", 0.85));
       const seo = !withSeo(o.shop) ? null : listingSeo(list[0], async () => {
         const response = await fetch("/api/bundle/seo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ craft: "tapestry", title: bundleName.trim(), tapestries: list, previews, keywords: DEFAULT_TAPESTRY_KEYWORDS, shop: o.shop }) });
@@ -389,9 +397,9 @@ export function TapestryStudio() {
       const shown = list[Math.max(0, bundleItems.findIndex(it => it.id === draftId.current))];
       files.push(...await listingPhotos(shown, o.shop, progress));
       if (seo) { await progress("Waiting for Etsy SEO"); files.push({ name: `${slug}-etsy-seo.txt`, data: new TextEncoder().encode(seoText(await seo)) }); }
-      await progress("Zipping files");
-      downloadBlob(zipFiles(files), `${slug}.zip`);
-      setDone(`Bundle zip ready: ${list.length} patterns, each in its own folder inside ${slug}-order-download, listing mockups and the 1:1 video (of ${shown.title})${seo ? " and one Etsy SEO for the bundle" : ""} in the main folder.`);
+      await progress("Saving files");
+      await downloadFolder(files, `${slug}`);
+      setDone(`Bundle ready: ${list.length} patterns, each in its own folder inside ${slug}-order-download, listing mockups and the 1:1 video (of ${shown.title})${seo ? " and one Etsy SEO for the bundle" : ""} in the main folder.`);
     } catch (e) { setError(message(e)); } finally { setBusy(false); setStep(""); setSeoStatus(""); }
   }
   // Etsy SEO file in zips is SoraStitch's only for now; other shops (Fable & Row) skip it. The SEO code stays.
@@ -547,16 +555,16 @@ export function TapestryStudio() {
           <Button variant="outline" disabled={busy} onClick={() => void download("clean")}><Download />Clean preview PNG</Button>
           <div className="grid gap-2">
             <span className="text-base font-medium">Hero mockup photo</span>
-            <ImageDropzone compact id="tapestry-hero" image={hero?.url ?? null} label="Upload hero photo" replaceLabel="Replace hero photo" onFile={f => void pickHero(f)} hint="Included in the ZIP" />
+            <ImageDropzone compact id="tapestry-hero" image={hero?.url ?? null} label="Upload hero photo" replaceLabel="Replace hero photo" onFile={f => void pickHero(f)} hint="Included in the package" />
           </div>
-          <Button disabled={busy} onClick={() => void download("zip")}><Download />Pattern package (.zip)</Button>
+          <Button disabled={busy} onClick={() => void download("zip")}><Download />Pattern package</Button>
           {busy && (step || seoStatus) ? (
             <div className="grid gap-1 text-sm" role="status" aria-live="polite">
               {step ? <span className="flex items-center gap-2 font-semibold text-primary"><Spinner size={16} className="animate-spin" />{step}…</span> : null}
               {seoStatus ? <span className="flex items-center gap-2 text-muted-foreground">{seoStatus === "Etsy SEO ready" ? null : <Spinner size={16} className="animate-spin" />}{seoStatus}</span> : null}
             </div>
           ) : done ? <Hint>{done}</Hint> : null}
-          <Hint>ZIP exports name the artwork before creating PDFs, listing files and SEO. Your own title is kept.</Hint>
+          <Hint>Package downloads name the artwork before creating PDFs, listing files and SEO. Your own title is kept.</Hint>
         </ToolPanel>
         {heroPreview.length ? (
           <ToolDisclosure open title="Hero photo previews & downloads">
@@ -565,11 +573,14 @@ export function TapestryStudio() {
                 <img src={heroPreview[0]} alt="Hero cover preview (4:5)" className="w-full rounded-control border border-border" />
                 {/* eslint-disable-next-line @next/next/no-img-element -- a canvas data URL, not an optimisable asset */}
                 <img src={heroPreview[1]} alt="Plain square photo preview (1:1)" className="w-full rounded-control border border-border" />
+              {/* eslint-disable-next-line @next/next/no-img-element -- a canvas data URL, not an optimisable asset */}
+              <img src={heroPreview[2]} alt="Hero cover preview (3:4)" className="w-full rounded-control border border-border" />
               </div>
               <Button variant="outline" disabled={busy} onClick={() => void download("hero")}><Download />Hero cover 4:5 (.jpg)</Button>
+            <Button variant="outline" disabled={busy} onClick={() => void download("heroTall")}><Download />Hero cover 3:4 (.jpg)</Button>
               <Button variant="outline" disabled={busy} onClick={() => void download("heroSquare")}><Download />Square photo 1:1 (.jpg)</Button>
               <Button variant="ghost" size="sm" onClick={() => setHero(null)}>Remove photo</Button>
-              <Hint>Both added to the zip: the 4:5 cover as photo 00 (Etsy slot 1), then the plain 1:1.</Hint>
+              <Hint>All added to the package: the 4:5 cover as photo 00 (Etsy slot 1), the plain 1:1, then the 3:4 cover.</Hint>
           </ToolDisclosure>
         ) : null}
         <ToolDisclosure title="Pattern">
@@ -581,7 +592,7 @@ export function TapestryStudio() {
           </label>
           <Hint>Every pattern autosaves on its own, so several tabs can each work on a different one. Open a draft in one tab at a time.</Hint>
           <label className="grid gap-1 text-base">Title<Input value={pattern.title} maxLength={120} onChange={e => setPattern({ ...pattern, title: e.target.value, titleSource: "manual" })} /></label>
-          <Hint>ZIP exports name the design from the artwork and use that name in the files, PDFs and SEO. Enter your own title here to keep it.</Hint>
+          <Hint>Package downloads name the design from the artwork and use that name in the files, PDFs and SEO. Enter your own title here to keep it.</Hint>
           <label className="grid gap-1 text-base">Designer&apos;s note<textarea value={pattern.notes} maxLength={600} rows={3} onChange={e => setPattern({ ...pattern, notes: e.target.value })} className="rounded-control bg-panel p-2 text-base shadow-panel" /></label>
         </ToolDisclosure>
         <ToolDisclosure title="Bundle">
@@ -603,8 +614,8 @@ export function TapestryStudio() {
           ) : null}
           <Button variant="outline" disabled={bundle.includes(draftId.current)} onClick={addToBundle}><Plus />{bundle.includes(draftId.current) ? "This pattern is in the bundle" : "Add this pattern"}</Button>
           <label className="grid gap-1 text-base">Bundle name<Input value={bundleName} maxLength={120} placeholder="e.g. Medieval Knights Wall Hangings" onChange={e => setBundleName(e.target.value)} /></label>
-          <Button disabled={busy || bundleItems.length < 2} onClick={() => void downloadBundle()}><Download />Bundle zip ({bundleItems.length} patterns, one Etsy SEO)</Button>
-          <Hint>Make a pattern, add it, then upload the next picture (each picture starts a new pattern) and add that too. Click a thumbnail to edit it. The zip puts every pattern in its own folder, plus listing mockups (your hero photo when uploaded) and one Etsy SEO.</Hint>
+          <Button disabled={busy || bundleItems.length < 2} onClick={() => void downloadBundle()}><Download />Download bundle ({bundleItems.length} patterns, one Etsy SEO)</Button>
+          <Hint>Make a pattern, add it, then upload the next picture (each picture starts a new pattern) and add that too. Click a thumbnail to edit it. The download puts every pattern in its own folder, plus listing mockups (your hero photo when uploaded) and one Etsy SEO.</Hint>
         </ToolDisclosure>
 
         <ToolDisclosure title="Summary">
@@ -624,7 +635,7 @@ export function TapestryStudio() {
           <label className="grid gap-1 text-base">Shop name<Input value={shop} placeholder="Your branding (Settings)" maxLength={60} onChange={e => setShop(e.target.value)} /></label>
           {TAPESTRY_DOCS.map(d => <Button key={d.id} variant="outline" disabled={busy} onClick={() => void download(d.id)}><Download />{d.title}</Button>)}
           <Button variant="outline" disabled={busy} onClick={() => void download("png")}><Download />Numbered chart PNG</Button>
-          <Button variant="outline" disabled={busy} onClick={() => void download("listing")}><Download />Listing images, video + Etsy SEO (.zip)</Button>
+          <Button variant="outline" disabled={busy} onClick={() => void download("listing")}><Download />Listing images, video + Etsy SEO</Button>
           <Button variant="outline" disabled={busy} onClick={() => void download("video")}><Download />Listing video 1:1 (.mp4)</Button>
           <Button variant="outline" onClick={() => void download("txt")}><Download />Written instructions (.txt)</Button>
           <Button variant="outline" onClick={() => void download("json")}><Download />Project file</Button>

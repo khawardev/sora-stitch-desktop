@@ -25,7 +25,8 @@ export const COLOR_SIZES = {
   large: { label: "Large print · about 1,200 cells", square: [30, 40], dot: [29, 45], diamond: [21, 55], hexagon: [28, 43] },
 } as const;
 export type ColorSettings = { size: keyof typeof COLOR_SIZES; shape: Shape | "mixed"; maxColors: number; contrast: number; saturation: number; crop: boolean; blackDone?: boolean }; // blackDone: black cells print black, nothing to colour
-export const COLOR_DEFAULTS: ColorSettings = { size: "large", shape: "mixed", maxColors: 12, contrast: 1.15, saturation: 1.2, crop: true };
+// Contrast and saturation 1: the artwork's own colours. Any boost turns peach skin yellow and orange.
+export const COLOR_DEFAULTS: ColorSettings = { size: "large", shape: "mixed", maxColors: 12, contrast: 1, saturation: 1, crop: true };
 export const shapeFor = (s: ColorSettings, index: number): Shape => s.shape === "mixed" ? SHAPES[index % SHAPES.length] : s.shape;
 
 export const HALF = .46; // half a cell's width: the rest is the black line between cells
@@ -109,6 +110,18 @@ export function removeStrays(g: ColorGrid): ColorGrid {
     if (votes.get(top)! < near.length * .8 || apart(v, top) < 25) cells[i] = top;
   });
   return { ...g, cells };
+}
+
+// The same picture in another cell shape: each new cell takes the colour of the old cell nearest to its place. For hand-painted
+// grids; an unpainted picture is converted again from its image instead, which is sharper.
+export function reshape(g: ColorGrid, shape: Shape, [cols, rows]: readonly [number, number]): ColorGrid {
+  const from = gridSpan(g), to = gridSpan({ shape, cols, rows }), cells = Array<number>(cols * rows).fill(-1);
+  eachCell({ shape, cols, rows }, (i, x, y) => {
+    const px = x / to.w * from.w, py = y / to.h * from.h;
+    let near = Infinity;
+    eachCell(g, (j, a, b) => { const d = Math.hypot(a - px, b - py); if (d < near) { near = d; cells[i] = g.cells[j]; } });
+  });
+  return { shape, cols, rows, cells };
 }
 
 const SAMPLES = 9; // pixels looked at across one cell

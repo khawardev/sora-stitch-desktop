@@ -5,8 +5,9 @@ import { LINEN } from "./fabric-color";
 import { patternStats } from "./pattern";
 import { stitchIntoPhoto, type Fabric } from "./mockup";
 import { frameFit } from "./pdf-settings";
-import { ornament, pill, seal, setTheme, tracked } from "./listing-graphics";
+import { pill, seal, setTheme, tracked } from "./listing-graphics";
 import { brand } from "./brand";
+import { createGrid, GRID_WALL } from "./listing-grid";
 import type { Pattern } from "./types";
 
 type Rect = [x0: number, x1: number, y0: number, y1: number];
@@ -79,40 +80,48 @@ function handScene(p: Pattern, T: (typeof HAND_COVERS)[number], photo: CanvasIma
 }
 
 // `fabric`: the Aida colour in the frame (cream unless asked, e.g. white for the KDP book so it stands out from the backdrop).
-// Fable & Row's wall behind the hand photos: a soft denim blue-grey instead of linen.
-const FABLE_WALL = "#dfe5ec";
-
 export function renderHandClean(p: Pattern, id: HandCleanId, size: number, photo: CanvasImageSource & { width: number; height: number }, fabric?: Fabric): HTMLCanvasElement {
   const T = HAND_COVERS.find(c => `${c.id}-clean` === id)!, look = setTheme(brand(p.pdfSettings).name), fable = look.id === "fable";
-  return handScene(p, T, photo, size, size, size * 0.07, size * 0.07, size * 0.12, fabric, fable, fable ? FABLE_WALL : undefined);
+  return handScene(p, T, photo, size, size, size * 0.07, size * 0.07, size * 0.12, fabric, fable, fable ? GRID_WALL : undefined);
 }
 
 export function renderHandCover(input: Pattern, id: HandCoverId, size: number, photo: CanvasImageSource & { width: number; height: number }): HTMLCanvasElement {
   const T = HAND_COVERS.find(c => c.id === id)!, S = size / 2000, p = input;
-  const look = setTheme(brand(p.pdfSettings).name), fable = look.id === "fable", { ink: INK, soft: SOFT, sans: SANS, bar: BAR, barInk } = look;
+  const shop = brand(p.pdfSettings).name, look = setTheme(shop), { ink: INK, soft: SOFT, sans: SANS, bar: BAR, barInk } = look;
   const canvas = canvasOf(size, size), ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Mockups aren't supported by this browser.");
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  // The facts under the photo, from the pattern itself.
+  const stats = patternStats(p), over = p.pdfSettings?.stitchingOver ?? 1, fit = frameFit(stats.width, stats.height, p.fabricCount, over, undefined, p.pdfSettings?.display);
+  const size2 = fit.frame ? `Fits ${/^(8|11|18)$/.test(String(fit.frame[0])) ? "an" : "a"} ${fit.frame[0]}x${fit.frame[1]} frame` : `${stats.inchesWidth.toFixed(1)} x ${stats.inchesHeight.toFixed(1)} in`;
+  const rows: [string, string][] = [
+    [size2, `on ${p.fabricCount} ct${over > 1 ? ` over ${over}` : " Aida"}`],
+    [`${stats.usedColors} DMC colors`, p.palette.some(t => t.half) ? "colour + B&W charts" : "full cross stitches"],
+    ["Instant download", "printable PDF"],
+  ];
+  if (look.id === "fable") {
+    createGrid(ctx, size, look, shop).cover(["Cross stitch pattern"], "PDF pattern", (c, b) =>
+      c.drawImage(handScene(p, T, photo, b.w * S, b.h * S, 50 * S, 40 * S, 110 * S, undefined, true, GRID_WALL), b.x, b.y, b.w, b.h),
+      [[`${stats.total.toLocaleString("en-US")}`, "stitches"], ...rows.map(([a, b]) => [a, b.replace("colour", "color")] as [string, string])]);
+    return canvas;
+  }
   ctx.fillStyle = look.panel; ctx.fillRect(0, 0, size, size);
   ctx.fillStyle = INK; ctx.textBaseline = "alphabetic";
-  // Fable: serif title case with the ornament under it; SoraStitch: tracked bold capitals.
-  if (fable) { ctx.font = `400 ${118 * S}px ${look.serif}`; ctx.textAlign = "center"; ctx.fillText("Cross Stitch Pattern", size / 2, 158 * S); ornament(ctx, size / 2, 204 * S, 150 * S); }
-  else { ctx.font = `700 ${92 * S}px ${SANS}`; tracked(ctx, "CROSS STITCH PATTERN", size / 2, 168 * S, 9.2 * S); }
+  ctx.font = `700 ${92 * S}px ${SANS}`; tracked(ctx, "CROSS STITCH PATTERN", size / 2, 168 * S, 9.2 * S);
 
   // Window: the frame as large as fits below the pills, centred.
   const WIN = { x: 90 * S, y: 250 * S, w: 1820 * S, h: 1480 * S, r: 64 * S };
-  // Fable's pills sit along the bottom of the window, so the frame gets the top margin and room below.
-  const win = fable ? handScene(p, T, photo, WIN.w, WIN.h, 60 * S, 170 * S, 110 * S, undefined, true, FABLE_WALL) : handScene(p, T, photo, WIN.w, WIN.h, 190 * S, 40 * S, 110 * S);
+  const win = handScene(p, T, photo, WIN.w, WIN.h, 190 * S, 40 * S, 110 * S);
   ctx.save();
   ctx.beginPath(); ctx.roundRect(WIN.x, WIN.y, WIN.w, WIN.h, WIN.r); ctx.clip();
   ctx.drawImage(win, WIN.x, WIN.y);
   ctx.restore();
 
   // Pills: PDF PATTERN (with a white seal) top-left, the stitch count top-right.
-  const stats = patternStats(p), ph = 96 * S, fs = 50 * S, sp = fs * 0.06;
+  const ph = 96 * S, fs = 50 * S, sp = fs * 0.06;
   const textW = (s: string) => [...s].reduce((a, ch) => a + ctx.measureText(ch).width, 0) + sp * (s.length - 1);
   ctx.font = `700 ${fs}px ${SANS}`; ctx.textBaseline = "middle";
-  const pt = "PDF PATTERN", pw = textW(pt) + 150 * S, px = WIN.x + 56 * S, py = fable ? WIN.y + WIN.h - 56 * S - ph : WIN.y + 56 * S;
+  const pt = "PDF PATTERN", pw = textW(pt) + 150 * S, px = WIN.x + 56 * S, py = WIN.y + 56 * S;
   pill(ctx, px, py, pw, ph);
   ctx.fillStyle = barInk; tracked(ctx, pt, px + (pw + 66 * S) / 2, py + ph / 2 + 3 * S, sp);
   seal(ctx, px + 66 * S, py + ph / 2, 22 * S, barInk, BAR);
@@ -120,20 +129,13 @@ export function renderHandCover(input: Pattern, id: HandCoverId, size: number, p
   ctx.font = `700 ${fs}px ${SANS}`; pill(ctx, sx, py, sw, ph);
   ctx.fillStyle = barInk; ctx.textBaseline = "middle"; tracked(ctx, st, sx + sw / 2, py + ph / 2 + 3 * S, sp);
 
-  // Fact ticks under the window, from the pattern itself.
-  const over = p.pdfSettings?.stitchingOver ?? 1, fit = frameFit(stats.width, stats.height, p.fabricCount, over, undefined, p.pdfSettings?.display);
-  const size2 = fit.frame ? `Fits ${/^(8|11|18)$/.test(String(fit.frame[0])) ? "an" : "a"} ${fit.frame[0]}x${fit.frame[1]} frame` : `${stats.inchesWidth.toFixed(1)} x ${stats.inchesHeight.toFixed(1)} in`;
-  const rows: [string, string][] = [
-    [size2, `on ${p.fabricCount} ct${over > 1 ? ` over ${over}` : " Aida"}`],
-    [`${stats.usedColors} DMC colors`, p.palette.some(t => t.half) ? "colour + B&W charts" : "full cross stitches"],
-    ["Instant download", "printable PDF"],
-  ];
+  // Fact ticks under the window.
   const colW = WIN.w / rows.length, iy = WIN.y + WIN.h + (size - WIN.y - WIN.h) / 2;
   rows.forEach(([lead, rest], i) => {
     ctx.font = `700 ${fs}px ${SANS}`; const lw = ctx.measureText(lead).width;
     ctx.font = `500 ${42 * S}px ${SANS}`; const tw = Math.max(lw, ctx.measureText(rest).width);
     const x0 = WIN.x + colW * i + (colW - (96 * S + tw)) / 2;
-    seal(ctx, x0 + 38 * S, iy, 34 * S, fable ? look.mark : BAR, barInk);
+    seal(ctx, x0 + 38 * S, iy, 34 * S, BAR, barInk);
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     ctx.fillStyle = INK; ctx.font = `700 ${fs}px ${SANS}`; ctx.fillText(lead, x0 + 96 * S, iy - 6 * S);
     ctx.fillStyle = SOFT; ctx.font = `500 ${42 * S}px ${SANS}`; ctx.fillText(rest, x0 + 96 * S, iy + 44 * S);

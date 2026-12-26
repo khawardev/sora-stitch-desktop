@@ -12,11 +12,10 @@ import { Tabs, tabPanelProps } from "@/components/ui/segmented";
 import { Slider } from "@/components/ui/slider";
 import { Alert } from "@/components/ui/status-alert";
 import { Hint, ToolHeading, ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } from "@/components/ui/tool-layout";
-import { downloadBlob } from "@/lib/image";
+import { downloadBlob, downloadFolder } from "@/lib/image";
 import type { ImageInspectReport, WatermarkFinding } from "@/lib/image-watermark";
 import type { CleanMode } from "@/lib/image-watermark-server";
 import { cn, choice } from "@/lib/utils";
-import { zipFiles } from "@/lib/zip";
 
 type CleanedPayload = {
   blob: Blob;
@@ -260,7 +259,7 @@ export function WatermarkRemoverStudio() {
     });
   }
 
-  function downloadAllZip() {
+  async function downloadAllZip() {
     const cleanedItems = items.filter((i): i is QueueItem & { cleaned: CleanedPayload } => Boolean(i.cleaned));
     if (!cleanedItems.length) return;
     const seen = new Map<string, number>();
@@ -270,7 +269,7 @@ export function WatermarkRemoverStudio() {
       const name = count === 0 ? it.cleaned.fileName : `${count}-${it.cleaned.fileName}`;
       return { name, data: it.cleaned.bytes };
     });
-    downloadBlob(zipFiles(entries), "cleaned-images.zip");
+    await downloadFolder(entries, "cleaned-images");
   }
 
   const activeBefore = activeItem?.cleaned?.reportBefore ?? activeItem?.reportBefore ?? null;
@@ -422,7 +421,7 @@ export function WatermarkRemoverStudio() {
           </LoadingButton>
           {cleanedCount > 1 ? (
             <Button variant="outline" fullWidth onClick={downloadAllZip}>
-              <Download />Download all ({cleanedCount} .zip)
+              <Download />Download all ({cleanedCount})
             </Button>
           ) : null}
           {activeItem?.cleaned ? (

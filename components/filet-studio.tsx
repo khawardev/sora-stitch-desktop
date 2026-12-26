@@ -16,20 +16,19 @@ import { Alert } from "@/components/ui/status-alert";
 import { CanvasToolbar, Hint, ToolDisclosure, ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } from "@/components/ui/tool-layout";
 import { SideHandles, sideColumns, sideProps, useSidePanels } from "@/components/ui/side-panels";
 import { useCanvasKeys } from "@/components/use-canvas-keys";
-import { downloadBlob, loadImage, readFile } from "@/lib/image";
+import { downloadBlob, downloadFolder, loadImage, readFile } from "@/lib/image";
 import { applyFiletOps, DEFAULT_THREAD_COLOUR, laceCell, blankFilet, chartGeometry, completePairs, convertToFilet, drawChart, filetComplexity, filetPresetConvert, FILET_PRESETS, getFiletPreset, presetHeight, type FiletPreset, drawLace, filetFilename, filetStats, MAX_SQUARES, parseFilet, stitchGuide, THREADS, threadPreset, usedStitches, writtenRows, type FiletOp, type FiletPattern, type Terms } from "@/lib/filet";
 import { createFiletPdf } from "@/lib/filet-pdf";
 import { filetFiles, filetPngSpec } from "@/lib/filet-files";
 import { FILET_HERO_HEADING, FILET_LISTING, filetCleanPreview, filetListingName, renderFiletListing } from "@/lib/filet-listing";
-import { renderTapestryHero, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME } from "@/lib/tapestry-listing";
+import { renderTapestryHero, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME, TAPESTRY_HERO_TALL_NAME, HERO_TALL } from "@/lib/tapestry-listing";
 import { DEFAULT_FILET_KEYWORDS } from "@/lib/filet-seo";
 import { needsName } from "@/lib/tapestry-seo";
 import { seoText, type SeoResult } from "@/lib/seo";
 import { createScrollVideo } from "@/lib/pattern-video";
-import { brand, DEFAULT_BRAND } from "@/lib/brand";
+import { brand, DEFAULT_BRAND, writesSeo } from "@/lib/brand";
 import { browserChartPng, pngCell } from "@/lib/craft-chart-png";
 import { productSlug } from "@/lib/craft-pdf";
-import { zipFiles } from "@/lib/zip";
 import { FRAME_STYLES, type FrameStyle } from "@/lib/tapestry";
 import type { Pattern, PixelBuffer } from "@/lib/types";
 import { useSettingsHistory } from "@/hooks/use-settings-history";
@@ -71,6 +70,10 @@ function pngOf(p: FiletPattern, view: "chart" | "lace", cell = view === "lace" ?
   return new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error("The image could not be made.")), "image/png"));
 }
 
+// The hero photo's three versions: 4:5 cover, plain 1:1, 3:4 cover.
+const HERO_FILE = { hero: "cover", heroSquare: "square", heroTall: "cover-3x4" } as const;
+const heroCanvas = (img: HTMLImageElement, size: number, kind: keyof typeof HERO_FILE, shop: string) => renderTapestryHero(null, img, size, kind === "heroSquare", shop, FILET_HERO_HEADING, kind === "heroTall" ? HERO_TALL : undefined);
+
 export function FiletStudio() {
   const [pattern, setPatternState] = useState<FiletPattern>(() => blankFilet(40, 30));
   const [past, setPast] = useState<FiletPattern[]>([]), [future, setFuture] = useState<FiletPattern[]>([]);
@@ -96,7 +99,7 @@ export function FiletStudio() {
   useEffect(() => {
     void Promise.resolve().then(() => { try { const saved = localStorage.getItem(STORAGE_KEY); if (saved) setPatternState(parseFilet(JSON.parse(saved))); } catch { /* a damaged save starts blank */ } });
   }, []);
-  useEffect(() => { void Promise.resolve().then(() => setHeroPreview(hero ? [false, true].map(sq => renderTapestryHero(null, hero.img, 700, sq, shop.trim() || brand().name, FILET_HERO_HEADING).toDataURL("image/jpeg", 0.85)) : [])); }, [hero, shop]);
+  useEffect(() => { void Promise.resolve().then(() => setHeroPreview(hero ? (["hero", "heroSquare", "heroTall"] as const).map(k => heroCanvas(hero.img, 700, k, brand({ shopName: shop }).name).toDataURL("image/jpeg", 0.85)) : [])); }, [hero, shop]);
   function setPattern(next: FiletPattern) {
     setPatternState(next);
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { setError("Not saved in this browser: storage is full. Download the project file to keep it."); }
@@ -161,7 +164,7 @@ export function FiletStudio() {
   useCanvasKeys({ tools: TOOLS, tool, setTool, setGrid, undo, redo, pattern, selection, setSelection, floating, setFloating, pasteFloating });
 
   // Everything for the listing, as on the Tapestry page: buyer files, hero photos, listing photos, 1:1 video, Etsy SEO.
-  type Kind = "zip" | "listing" | "video" | "clean" | "hero" | "heroSquare" | "pdf" | "png" | "chart" | "lace" | "txt" | "json";
+  type Kind = "zip" | "listing" | "video" | "clean" | "hero" | "heroSquare" | "heroTall" | "pdf" | "png" | "chart" | "lace" | "txt" | "json";
   async function download(kind: Kind) {
     setError(""); setDone(""); setBusy(true);
     // Lets React paint the step before the next synchronous render (PDFs, photos) blocks the page.
@@ -174,7 +177,7 @@ export function FiletStudio() {
         await progress("Naming the design");
         p = { ...p, title: await designName(p) }; setPattern(p);
       }
-      const slug = productSlug(p.title, "filet-crochet"), name = filetFilename(p.title), shopName = shop.trim() || brand().name;
+      const slug = productSlug(p.title, "filet-crochet"), name = filetFilename(p.title), shopName = brand({ shopName: shop }).name;
       if (kind === "zip") {
         const seo = withSeo(shopName) ? listingSeo(p, shopName) : null;
         await progress("Preparing the A4 + Letter PDFs, numbered chart and crocheted look");
@@ -182,18 +185,18 @@ export function FiletStudio() {
         const files = (await filetFiles(p, browserChartPng, shopName, lacePng)).map(f => ({ ...f, name: `${slug}-order-download/${f.name}` }));
         files.push(...await listingPhotos(p, shopName, progress));
         if (seo) { await progress("Waiting for Etsy SEO"); files.push({ name: `${slug}-etsy-seo.txt`, data: new TextEncoder().encode(seoText(await seo)) }); }
-        await progress("Zipping files");
-        downloadBlob(zipFiles(files), `${slug}-filet-pattern.zip`);
-        setDone(`All files ready in one zip: A4 + Letter PDFs, numbered chart and crocheted look in ${slug}-order-download; ${FILET_LISTING.length + (hero ? 2 : 0)} listing photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""} in the main folder.`);
+        await progress("Saving files");
+        await downloadFolder(files, `${slug}-filet-pattern`);
+        setDone(`All files ready: A4 + Letter PDFs, numbered chart and crocheted look in ${slug}-order-download; ${FILET_LISTING.length + (hero ? 3 : 0)} listing photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""} in the main folder.`);
       } else if (kind === "listing") {
         const seo = withSeo(shopName) ? listingSeo(p, shopName) : null, files = await listingPhotos(p, shopName, progress);
         if (seo) { await progress("Waiting for Etsy SEO"); files.push({ name: `${slug}-etsy-seo.txt`, data: new TextEncoder().encode(seoText(await seo)) }); }
-        downloadBlob(zipFiles(files), `${slug}-listing.zip`);
-        setDone(`Listing zip ready: ${FILET_LISTING.length + (hero ? 2 : 0)} photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""}.`);
+        await downloadFolder(files, `${slug}-listing`);
+        setDone(`Listing files ready: ${FILET_LISTING.length + (hero ? 3 : 0)} photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""}.`);
       }
       else if (kind === "video") { const v = await listingVideo(p, shopName, progress); downloadBlob(v.blob, `${slug}-video.${v.extension}`); setDone("Listing video ready (1:1)."); }
       else if (kind === "clean") downloadBlob(await canvasBlob(filetCleanPreview(p), "image/png"), `${slug}-preview.png`);
-      else if (kind === "hero" || kind === "heroSquare") { if (hero) downloadBlob(await canvasBlob(heroCanvas(hero.img, 2000, kind === "heroSquare", shopName), "image/jpeg"), `${slug}-hero-${kind === "hero" ? "cover" : "square"}.jpg`); }
+      else if (kind === "hero" || kind === "heroSquare" || kind === "heroTall") { if (hero) downloadBlob(await canvasBlob(heroCanvas(hero.img, 2000, kind, shopName), "image/jpeg"), `${slug}-hero-${HERO_FILE[kind]}.jpg`); }
       else if (kind === "pdf") downloadBlob(createFiletPdf(p, { paper, shop: shopName }).output("blob"), `${slug}-filet-${paper}.pdf`);
       else if (kind === "png") downloadBlob(new Blob([(await browserChartPng(filetPngSpec(p), pngCell(p.width, p.height))) as BlobPart], { type: "image/png" }), `${slug}-filet-numbered-chart.png`);
       else if (kind === "chart" || kind === "lace") downloadBlob(await pngOf(p, kind), `${name}-${kind}.png`);
@@ -202,11 +205,15 @@ export function FiletStudio() {
     } catch (e) { setError(message(e)); } finally { setBusy(false); setStep(""); setSeoStatus(""); }
   }
   const lacePng = async (p: FiletPattern) => new Uint8Array(await (await pngOf(p, "lace")).arrayBuffer());
-  const heroCanvas = (img: HTMLImageElement, size: number, square: boolean, shopName = shop.trim() || brand().name) => renderTapestryHero(null, img, size, square, shopName, FILET_HERO_HEADING);
   async function designName(p: FiletPattern) {
     const image = filetCleanPreview(p, 512).toDataURL("image/png");
     const response = await fetch("/api/pattern-name", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image }) });
     const data = await response.json().catch(() => null);
+    // Fable & Row works without an AI key: a real title of its own is kept, else ask for one.
+    if ((!response.ok || !data?.name) && !writesSeo(shop)) {
+      if (p.title.trim() && !needsName(p.title)) return p.title;
+      throw new Error("Type a title under Pattern, then try again.");
+    }
     if (!response.ok || !data?.name || needsName(String(data.name))) throw new Error(`Could not name the design (${data?.error || "try again"}). Type a title under Pattern instead.`);
     return String(data.name).replace(/\s+/g, " ").trim().slice(0, 120);
   }
@@ -218,8 +225,8 @@ export function FiletStudio() {
     const files: { name: string; data: Uint8Array }[] = [], jpg = async (c: HTMLCanvasElement) => new Uint8Array(await (await canvasBlob(c, "image/jpeg")).arrayBuffer());
     if (hero) {
       await progress("Creating hero cover from your photo");
-      files.push({ name: `${TAPESTRY_HERO_NAME}.jpg`, data: await jpg(heroCanvas(hero.img, 2000, false, shopName)) });
-      files.push({ name: `${TAPESTRY_HERO_SQUARE_NAME}.jpg`, data: await jpg(heroCanvas(hero.img, 2000, true, shopName)) });
+      for (const [kind, name] of [["hero", TAPESTRY_HERO_NAME], ["heroSquare", TAPESTRY_HERO_SQUARE_NAME], ["heroTall", TAPESTRY_HERO_TALL_NAME]] as const)
+        files.push({ name: `${name}.jpg`, data: await jpg(heroCanvas(hero.img, 2000, kind, shopName)) });
     }
     for (let i = 0; i < FILET_LISTING.length; i++) {
       await progress(`Creating listing photo ${i + 1} of ${FILET_LISTING.length}: ${FILET_LISTING[i].label}`);
@@ -251,7 +258,7 @@ export function FiletStudio() {
           const response = await fetch("/api/seo", { method: "POST", body: form }), data = await response.json().catch(() => null);
           if (!response.ok || !data?.title) throw new Error(data?.error || "SEO generation failed. Please retry.");
           setSeoStatus("Etsy SEO ready"); return data as SeoResult;
-        } catch (e) { if (attempt >= 3) { setSeoStatus(""); throw new Error(`Etsy SEO could not be written, so no zip was made: ${message(e)}`); } }
+        } catch (e) { if (attempt >= 3) { setSeoStatus(""); throw new Error(`Etsy SEO could not be written, so nothing was saved: ${message(e)}`); } }
       }
     })();
     seo.catch(() => {}); // awaited by the caller; avoids an unhandled rejection meanwhile
@@ -386,9 +393,9 @@ export function FiletStudio() {
           <Button variant="outline" disabled={busy} onClick={() => void download("clean")}><Download />Clean preview PNG</Button>
           <div className="grid gap-2">
             <span className="text-base font-medium">Hero mockup photo</span>
-            <ImageDropzone compact id="filet-hero" image={hero?.url ?? null} label="Upload hero photo" replaceLabel="Replace hero photo" onFile={f => void pickHero(f)} hint="Included in the ZIP" />
+            <ImageDropzone compact id="filet-hero" image={hero?.url ?? null} label="Upload hero photo" replaceLabel="Replace hero photo" onFile={f => void pickHero(f)} hint="Included in the package" />
           </div>
-          <Button disabled={busy} onClick={() => void download("zip")}><Download />Pattern package (.zip)</Button>
+          <Button disabled={busy} onClick={() => void download("zip")}><Download />Pattern package</Button>
           {busy && (step || seoStatus) ? (
             <div className="grid gap-1 text-sm" role="status" aria-live="polite">
               {step ? <span className="flex items-center gap-2 font-semibold text-primary"><Spinner size={16} className="animate-spin" />{step}…</span> : null}
@@ -404,11 +411,14 @@ export function FiletStudio() {
               <img src={heroPreview[0]} alt="Hero cover preview (4:5)" className="w-full rounded-control border border-border" />
               {/* eslint-disable-next-line @next/next/no-img-element -- a canvas data URL, not an optimisable asset */}
               <img src={heroPreview[1]} alt="Plain square photo preview (1:1)" className="w-full rounded-control border border-border" />
+              {/* eslint-disable-next-line @next/next/no-img-element -- a canvas data URL, not an optimisable asset */}
+              <img src={heroPreview[2]} alt="Hero cover preview (3:4)" className="w-full rounded-control border border-border" />
             </div>
             <Button variant="outline" disabled={busy} onClick={() => void download("hero")}><Download />Hero cover 4:5 (.jpg)</Button>
+            <Button variant="outline" disabled={busy} onClick={() => void download("heroTall")}><Download />Hero cover 3:4 (.jpg)</Button>
             <Button variant="outline" disabled={busy} onClick={() => void download("heroSquare")}><Download />Square photo 1:1 (.jpg)</Button>
             <Button variant="ghost" size="sm" onClick={() => setHero(null)}>Remove photo</Button>
-            <Hint>Both added to the zip: the 4:5 cover as photo 00 (Etsy slot 1), then the plain 1:1.</Hint>
+            <Hint>All added to the package: the 4:5 cover as photo 00 (Etsy slot 1), the plain 1:1, then the 3:4 cover.</Hint>
           </ToolDisclosure>
         ) : null}
         <ToolDisclosure title="Pattern">
@@ -441,7 +451,7 @@ export function FiletStudio() {
           <Button variant="outline" disabled={busy} onClick={() => void download("pdf")}><Download />Pattern PDF ({paper === "a4" ? "A4" : "US Letter"})</Button>
           <Button variant="outline" disabled={busy} onClick={() => void download("png")}><Download />Numbered chart PNG</Button>
           <Button variant="outline" disabled={busy} onClick={() => void download("lace")}><Download />Crocheted-look PNG</Button>
-          <Button variant="outline" disabled={busy} onClick={() => void download("listing")}><Download />Listing images, video + Etsy SEO (.zip)</Button>
+          <Button variant="outline" disabled={busy} onClick={() => void download("listing")}><Download />Listing images, video + Etsy SEO</Button>
           <Button variant="outline" disabled={busy} onClick={() => void download("video")}><Download />Listing video 1:1</Button>
           <Button variant="outline" disabled={busy} onClick={() => void download("chart")}><Download />Chart PNG (plain)</Button>
           <Button variant="outline" onClick={() => void download("txt")}><Download />Written instructions (.txt)</Button>

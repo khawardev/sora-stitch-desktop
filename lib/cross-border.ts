@@ -68,6 +68,16 @@ export function addBorder(p: Pattern, style: CrossStyle, width: number, thread: 
   };
 }
 
+// Where text goes for a corner or edge centre: inside the border if there is one (Stamp + caption: the bottom row is
+// centred in the caption strip). Space from the edge: about 7% of the chart, at least 3 squares.
+export function textSpot(p: Pattern, clip: { w: number; h: number }, v: "top" | "bottom", h: "left" | "center" | "right", border: CrossBorder | null) {
+  const W = p.width, H = p.height, on = border && hasBorder(p, border) ? border : null, g = on?.grow ?? 0;
+  const pad = Math.max(3, Math.round(Math.min(W - 2 * g, H - 2 * g) * 0.07));
+  const left = h === "left" ? g + pad : h === "right" ? W - g - pad - clip.w : Math.floor((W - clip.w) / 2);
+  const top = v === "top" ? g + pad : on?.extra ? H - g - on.extra + Math.floor((on.extra - clip.h) / 2) : H - g - pad - clip.h;
+  return { left: Math.max(0, left), top: Math.max(0, top) };
+}
+
 // True while the chart still carries this border (not undone, resized or replaced since).
 export function hasBorder(p: Pattern, b: CrossBorder) {
   const t = trimPattern(p);

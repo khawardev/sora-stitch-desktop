@@ -7,6 +7,9 @@ import { fabricCountsWith, patternStats, trimPattern } from "./pattern";
 import { fabricDimensions, validatePdfSettings } from "./pdf-settings";
 import type { Pattern } from "./types";
 import { brand, brandLabel, SORA_THEME, themeFor, type Theme } from "./brand";
+import { createGrid } from "./listing-grid";
+import { pdfPageCount, sizeRowLabel, sizeRows } from "./pdf";
+import { planChart } from "./pdf-settings";
 
 export const LISTING_GRAPHICS = [
   { id: "info-preview", label: "Infographic: pattern preview" },
@@ -14,7 +17,7 @@ export const LISTING_GRAPHICS = [
   { id: "info-included", label: "Infographic: what's included" },
   { id: "info-chart-styles", label: "Infographic: two chart styles" },
   { id: "info-order-download", label: "How your order works: instant download" },
-  { id: "info-order-bundle", label: "How your order works: bundle zip" },
+  { id: "info-order-bundle", label: "How your order works: bundle" },
   { id: "info-order", label: "How your order works: custom pattern" },
 ] as const;
 export type ListingGraphicId = (typeof LISTING_GRAPHICS)[number]["id"];
@@ -133,16 +136,17 @@ function drawChart(ctx: CanvasRenderingContext2D, p: Pattern, region: Region, bo
 }
 
 // Thread & symbol key: the most-used threads (symbol, colour chip with symbol, DMC number, name).
-// Row height of the thread key: its rows (up to 6 threads, header, "more" line) share the box height.
+// Row height of the thread key: 6 threads, header and "more" line share the box height. Designs with fewer threads keep
+// that height, or the text outgrows its columns and the size table beside it runs off the image.
 function keyRowHeight(p: Pattern, h: number) {
   const used = new Set(p.cells.filter(c => c >= 0)).size;
-  return h / (Math.min(6, used) + 1 + (used > 6 ? 1 : 0));
+  return h / (used > 6 ? 8 : 7);
 }
 function drawKey(ctx: CanvasRenderingContext2D, p: Pattern, box: Box) {
   const counts = p.palette.map((_, i) => ({ i, n: 0 }));
   p.cells.forEach(c => { if (c >= 0) counts[c].n++; });
   const used = counts.filter(c => c.n > 0).sort((a, b) => b.n - a.n), maxRows = 6, rows = used.slice(0, maxRows), more = used.length - rows.length;
-  const lines = rows.length + 1 + (more > 0 ? 1 : 0), rh = box.h / lines, cols = [0, 0.18, 0.36, 0.62, 1].map(f => box.x + f * box.w);
+  const rh = keyRowHeight(p, box.h), cols = [0, 0.18, 0.36, 0.62, 1].map(f => box.x + f * box.w);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(box.x, box.y, box.w, rh * (rows.length + 1));
   ctx.textBaseline = "middle"; ctx.font = `700 ${rh * 0.38}px ${SANS}`; ctx.fillStyle = INK; ctx.textAlign = "center";
   ["Symbol", "Colour", "Number", "Name"].forEach((t, k) => ctx.fillText(t, (cols[k] + cols[k + 1]) / 2, box.y + rh / 2));
@@ -214,66 +218,51 @@ export function frame(ctx: CanvasRenderingContext2D, W: number, H: number, title
   backdrop(ctx, W, H);
   ctx.fillStyle = INK; ctx.textBaseline = "alphabetic"; ctx.textAlign = "center";
   if (T.id === "fable") {
-    ctx.font = `400 ${W * 0.068}px ${SERIF}`; ctx.fillText(title, W / 2, headY);
-    ornament(ctx, W / 2, headY + W * 0.024, W * 0.09);
-    ctx.fillStyle = T.accent; ctx.font = `400 ${W * 0.03}px ${SERIF}`; ctx.fillText(T.wordmark ?? shop, W / 2, footY);
+    // Heading left, shop name right on the same line (video frames; the images use listing-grid.ts).
+    ctx.font = `400 ${W * 0.075}px ${SERIF}`; ctx.textAlign = "left"; ctx.fillText(title, W * 0.055, headY);
+    ctx.font = `400 ${W * 0.026}px ${SERIF}`; ctx.textAlign = "right"; ctx.fillText(T.wordmark ?? shop, W * 0.945, headY);
     return;
   }
   ctx.font = `500 ${W * 0.085}px ${SERIF}`; ctx.fillText(title, W / 2, headY);
   ctx.font = `500 ${W * 0.03}px ${SERIF}`; tracked(ctx, brandLabel(shop), W / 2, footY, W * 0.008);
 }
-// Page background: SoraStitch = white border round a grey panel; Fable = cream with a fine double rule inset.
+// Page background: SoraStitch = white border round a grey panel; Fable = plain white.
 export function backdrop(ctx: CanvasRenderingContext2D, W: number, H: number, b = Math.min(W, H) * 0.025) {
   ctx.fillStyle = T.page; ctx.fillRect(0, 0, W, H);
-  if (T.id === "fable") {
-    ctx.strokeStyle = T.bar; ctx.lineWidth = Math.max(1, b * 0.08); ctx.strokeRect(b, b, W - 2 * b, H - 2 * b);
-    ctx.lineWidth = Math.max(1, b * 0.04); ctx.strokeRect(b * 1.4, b * 1.4, W - 2.8 * b, H - 2.8 * b);
-    return;
-  }
+  if (T.id === "fable") return;
   ctx.fillStyle = T.panel; ctx.fillRect(b, b, W - 2 * b, H - 2 * b);
 }
-// Fable's divider under a heading: two short rules and a small diamond, centred on cx.
-export function ornament(ctx: CanvasRenderingContext2D, cx: number, y: number, w: number) {
-  const d = w * 0.07;
-  ctx.fillStyle = T.mark; ctx.fillRect(cx - w, y - d * 0.12, w - d * 2, d * 0.24); ctx.fillRect(cx + d * 2, y - d * 0.12, w - d * 2, d * 0.24);
-  ctx.beginPath(); ctx.moveTo(cx, y - d); ctx.lineTo(cx + d, y); ctx.lineTo(cx, y + d); ctx.lineTo(cx - d, y); ctx.closePath(); ctx.fill();
-}
 const drawBar = (ctx: CanvasRenderingContext2D, b: Box) => bar(ctx, b);
-// Dark header bar (table heads, chart-style captions): square black for SoraStitch, rounded sage for Fable.
+// Dark header bar (table heads, chart-style captions).
 export function bar(ctx: CanvasRenderingContext2D, b: Box) {
   ctx.fillStyle = T.bar;
-  ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, T.id === "fable" ? Math.min(b.h * 0.22, b.w * 0.05) : 0); ctx.fill();
+  ctx.beginPath(); ctx.rect(b.x, b.y, b.w, b.h); ctx.fill();
 }
 export function label(ctx: CanvasRenderingContext2D, lines: string[], cx: number, y: number, size: number) {
   ctx.textBaseline = "alphabetic";
   if (T.id === "fable") {
-    // Sentence case in the accent colour, slightly larger: no tracked capitals.
-    ctx.fillStyle = T.accent; ctx.font = `700 ${size * 1.12}px ${SANS}`; ctx.textAlign = "center";
-    lines.forEach((l, k) => ctx.fillText(l, cx, y + k * size * 1.3));
+    // Sentence case under the heading, at the left margin: no tracked capitals.
+    ctx.fillStyle = T.soft; ctx.font = `500 ${size * 1.25}px ${SANS}`; ctx.textAlign = "left";
+    lines.forEach((l, k) => ctx.fillText(l, ctx.canvas.width * 0.055, y + k * size * 1.5));
     return;
   }
   ctx.fillStyle = INK; ctx.font = `600 ${size}px ${SANS}`;
   lines.forEach((l, k) => tracked(ctx, l.toUpperCase(), cx, y + k * size * 1.3, size * 0.14));
 }
 export function card(ctx: CanvasRenderingContext2D, b: Box) {
-  if (T.id === "fable") {
-    // Rounded warm-white card with a sage edge.
-    ctx.fillStyle = T.card; ctx.strokeStyle = T.bar; ctx.lineWidth = Math.max(1, Math.min(b.w, b.h) * 0.006);
-    ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, Math.min(b.w, b.h) * 0.035); ctx.fill(); ctx.stroke();
-    return;
-  }
   // Flat white card, no shadow, a hairline edge only.
   ctx.fillStyle = "#ffffff"; ctx.fillRect(b.x, b.y, b.w, b.h);
   ctx.strokeStyle = "rgba(0,0,0,0.08)"; ctx.lineWidth = 1; ctx.strokeRect(b.x, b.y, b.w, b.h);
 }
 
-export function renderListingGraphic(input: Pattern, id: ListingGraphicId, size = 2000, shop = brand(input.pdfSettings).name): HTMLCanvasElement {
+export function renderListingGraphic(input: Pattern, id: ListingGraphicId, size = 2000, shop = brand(input.pdfSettings).name, bundle = false): HTMLCanvasElement {
   setTheme(shop);
   const p = trimPattern(input), S = size, canvas = document.createElement("canvas");
   canvas.width = S; canvas.height = S;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Images aren't supported by this browser.");
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  if (T.id === "fable" && !id.startsWith("info-order")) { gridGraphic(ctx, input, p, id, S, shop, bundle); return canvas; }
   if (id === "info-preview") {
     frame(ctx, S, S, "Pattern Preview", shop);
     const b = { x: S * 0.12, y: S * 0.2, w: S * 0.76, h: S * 0.67 };
@@ -336,8 +325,58 @@ export function renderListingGraphic(input: Pattern, id: ListingGraphicId, size 
   return canvas;
 }
 
+// Fable & Row's versions (listing-grid.ts). `bundle`: the sample stands for every design, so the heading gives no page count.
+function gridGraphic(ctx: CanvasRenderingContext2D, input: Pattern, p: Pattern, id: ListingGraphicId, S: number, shop: string, bundle: boolean) {
+  const grid = createGrid(ctx, S, T, shop), settings = validatePdfSettings(input.pdfSettings), stats = patternStats(p), over = settings.stitchingOver;
+  const cw = input.canvas ? input.width : p.width, ch = input.canvas ? input.height : p.height, whole = { x: 0, y: 0, w: p.width, h: p.height };
+  const plural = (n: number, word: string) => `${word}${n === 1 ? "" : "s"}`, stitches = `${cw} × ${ch} stitches`;
+  const art = (c: CanvasRenderingContext2D, b: Box) => {
+    const s = renderPatternStitchCanvas(p, p.palette.map(t => t.rgb as [number, number, number]), Math.min(b.w / p.width, b.h / p.height), true), k = Math.min(b.w / s.width, b.h / s.height);
+    c.drawImage(s, b.x + (b.w - s.width * k) / 2, b.y + (b.h - s.height * k) / 2, s.width * k, s.height * k);
+  };
+  // The PDF cover's own rows.
+  const sizes = sizeRows(input.fabricCount, over), own = sizes.findIndex(([n, o]) => n === input.fabricCount && o === over), counts = sizes.map(([n]) => n), inch = (w: number, h: number) => `${+w.toFixed(1)} × ${+h.toFixed(1)} in`;
+  const rows = sizes.map(([n, o]) => {
+    const done = fabricDimensions(cw, ch, n, o, 0), cut = fabricDimensions(cw, ch, n, o, settings.marginInches);
+    return [sizeRowLabel(n, o).replace("ct", "count"), inch(done.inchesWidth, done.inchesHeight), inch(cut.cutWidth, cut.cutHeight)];
+  });
+  if (id === "info-preview") {
+    const kinds = [stats.total && !p.palette.some(t => t.half) ? "Full cross stitch" : stats.total ? "Cross and half stitch" : "", p.backstitch?.paths.length ? "backstitch" : ""].filter(Boolean).join(" + ");
+    grid.preview(art, p.title, [stitches, `${stats.usedColors} DMC ${plural(stats.usedColors, "color")}`, kinds.charAt(0).toUpperCase() + kinds.slice(1)]);
+  } else if (id === "info-sizes") {
+    grid.sizes([`${stitches}.`, "Pick the fabric count that", "gives the size you want."], art, ["Fabric", "Design size", "Fabric to buy"], rows, own, settings.marginInches ? `Fabric to buy includes ${+settings.marginInches.toFixed(2)} in on every side for framing.` : "");
+  } else if (id === "info-included") {
+    const sections = planChart(input.width, input.height, settings).tiles.length, pages = pdfPageCount(input);
+    const cover = grid.page(p.title, "Cross Stitch Pattern", (c, b) => {
+      art(c, { ...b, h: b.h * 0.68 });
+      const rh = b.h * 0.27 / rows.length;
+      rows.forEach((r, k) => {
+        const y = b.y + b.h * 0.73 + k * rh;
+        c.fillStyle = k === own ? T.gold : "#ffffff"; c.fillRect(b.x, y, b.w, rh); c.fillStyle = "#cfd6e2"; c.fillRect(b.x, y, b.w, 1.5);
+        c.fillStyle = INK; c.font = `500 ${b.w * 0.032}px ${k === own ? SERIF : SANS}`; c.textAlign = "left"; c.textBaseline = "middle";
+        r.forEach((t, i) => c.fillText(t, b.x + b.w * [0.02, 0.32, 0.67][i], y + rh / 2));
+      });
+    });
+    const part = pickRegion(p, 26, 34);
+    grid.included(bundle ? ["Inside each", "pattern PDF"] : [`${pages}-page`, "pattern PDF"], [
+      cover,
+      grid.page("Complete chart", "The whole design on one page with every square.", (c, b) => drawChart(c, p, whole, b, { colour: true, rulers: false, symbols: false })),
+      grid.page("Color & symbol chart", "Blank squares remain unstitched.", (c, b) => drawChart(c, p, part, b, { colour: true, rulers: false })),
+    ], [
+      [String(sections), "large chart", plural(sections, "section")], [String(stats.usedColors), `DMC ${plural(stats.usedColors, "color")}, with`, "skeins to buy"],
+      [String(counts.length), "finished sizes,", `${Math.min(...counts)} to ${Math.max(...counts)} count`], ["2", "chart styles: color", "and black & white"],
+    ]);
+  } else {
+    const part = pickRegion(p, 28, 41), chart = (colour: boolean) => (c: CanvasRenderingContext2D, b: Box) => drawChart(c, p, part, b, { colour, rulers: false });
+    grid.panels([
+      { draw: chart(true), name: "Color", lines: ["Every square in its thread", "color, with a symbol on top."] },
+      { draw: chart(false), name: "Black & white", lines: ["Symbols only. Saves ink", "and is easy to mark off."] },
+    ], "Both PDFs are included");
+  }
+}
+
 // The guide's words per listing type: a custom pattern is made to order from the buyer's photo; a ready pattern and a
-// bundle are instant downloads (a bundle arrives as one zip with a colour PDF per design).
+// bundle are instant downloads (a bundle arrives zipped, with a colour and a black & white PDF per design).
 // "tapestry": the crochet tapestry download (graphs, colour blocks and written rows instead of chart PDFs).
 export type OrderKind = "custom" | "download" | "bundle" | "tapestry" | "filet";
 const ORDER_COPY: Record<OrderKind, { lead: string; rest: string; steps: [string, string, string?][]; cards: [string, string[]][]; facts: string[]; checks?: string }> = {
@@ -368,10 +407,10 @@ const ORDER_COPY: Record<OrderKind, { lead: string; rest: string; steps: [string
     facts: ["Instant download", "Digital files only", "Nothing is shipped"],
   },
   bundle: {
-    lead: "Instant download:", rest: " every pattern in one zip.",
-    steps: [["You buy the bundle", "One checkout for every design in the set."], ["Download one zip file", "Find it in Purchases & Reviews ", "right after payment"], ["Unzip, print and stitch", "Each design has its own PDF pattern."]],
-    cards: [["1. A colour PDF per design", ["Each stitch in its", "thread colour."]], ["2. Symbols on every chart", ["A symbol for each colour.", "Easy to follow."]]],
-    facts: ["Instant download", "One zip file", "Nothing is shipped"],
+    lead: "Instant download:", rest: " every pattern in the set.",
+    steps: [["You buy the bundle", "One checkout for every design in the set."], ["Download your zip files", "Find them in Purchases & Reviews ", "right after payment"], ["Unzip, print and stitch", "Each design has its own PDF pattern."]],
+    cards: [["1. A colour PDF per design", ["Each stitch in its", "thread colour."]], ["2. A B&W PDF per design", ["A symbol for each colour.", "Easy to print."]]],
+    facts: ["Instant download", "Digital files only", "Nothing is shipped"],
   },
 };
 
@@ -380,13 +419,18 @@ const ORDER_COPY: Record<OrderKind, { lead: string; rest: string; steps: [string
 export function orderGuide(ctx: CanvasRenderingContext2D, S: number, shop: string, kind: OrderKind = "custom") {
   const copy = ORDER_COPY[kind];
   setTheme(shop);
-  const u = S / 2000, SOFT = T.soft, fable = T.id === "fable";
+  if (T.id === "fable") {
+    ctx.save();
+    createGrid(ctx, S, T, shop).order(copy.steps.map(([title, text, bold]) => [title, bold ? `${text}${bold}.` : text]), `${copy.facts[0]}. Digital files only, nothing is shipped.`);
+    ctx.restore();
+    return;
+  }
+  const u = S / 2000, SOFT = T.soft;
   ctx.save();
   ctx.scale(u, u);
   backdrop(ctx, 2000, 2000, 48);
   ctx.textBaseline = "alphabetic"; ctx.textAlign = "center"; ctx.fillStyle = INK;
-  ctx.font = fable ? `400 124px ${SERIF}` : `500 150px ${SERIF}`; ctx.fillText("How Your Order Works", 1000, fable ? 270 : 286);
-  if (fable) ornament(ctx, 1000, 316, 180);
+  ctx.font = `500 150px ${SERIF}`; ctx.fillText("How Your Order Works", 1000, 286);
   // Bold lead, then the softer reassurance, centred together.
   const { lead, rest } = copy;
   ctx.font = `600 42px ${SANS}`; const lw = ctx.measureText(lead).width;
@@ -404,7 +448,7 @@ export function orderGuide(ctx: CanvasRenderingContext2D, S: number, shop: strin
   };
   copy.steps.forEach(([title, text, bold], k) => {
     const y = 466 + k * 196;
-    ctx.fillStyle = k === 1 ? T.gold : T.card; ctx.beginPath(); ctx.roundRect(198, y, 1604, 172, fable ? 28 : 0); ctx.fill();
+    ctx.fillStyle = k === 1 ? T.gold : T.card; ctx.fillRect(198, y, 1604, 172);
     // Manrope digits: Cormorant's old-style numerals make "1" read as "I" and canvas can't switch them to lining.
     ctx.fillStyle = INK; ctx.textAlign = "center"; ctx.font = `400 84px ${SANS}`; ctx.fillText(String(k + 1), 282, y + 116);
     icon(k, 396, y + 86);
@@ -413,14 +457,14 @@ export function orderGuide(ctx: CanvasRenderingContext2D, S: number, shop: strin
     ctx.font = `400 36px ${SANS}`; ctx.fillStyle = SOFT; ctx.fillText(text, 476, y + 128);
     if (bold) { const w = ctx.measureText(text).width; ctx.font = `600 36px ${SANS}`; ctx.fillStyle = INK; ctx.fillText(bold, 476 + w, y + 128); const bw = ctx.measureText(bold).width; ctx.font = `400 36px ${SANS}`; ctx.fillStyle = SOFT; ctx.fillText(".", 476 + w + bw, y + 128); }
   });
-  ctx.fillStyle = INK; ctx.textAlign = "center"; ctx.font = fable ? `400 72px ${SERIF}` : `500 84px ${SERIF}`; ctx.fillText("What You Will Receive", 1000, 1170);
+  ctx.fillStyle = INK; ctx.textAlign = "center"; ctx.font = `500 84px ${SERIF}`; ctx.fillText("What You Will Receive", 1000, 1170);
   const colours = ["#c98b6b", "#e7c3a4", "#3b5b3a", "#b0454a"], marks = ["x", "dot", "up", "square"];
   copy.cards.forEach(([title, lines], k) => {
     const x = k ? 1012 : 198;
-    ctx.fillStyle = T.card; ctx.beginPath(); ctx.roundRect(x, 1220, 790, 272, fable ? 28 : 0); ctx.fill();
-    ctx.fillStyle = T.bar; ctx.beginPath(); ctx.roundRect(x, 1220, 790, 82, fable ? [28, 28, 0, 0] : 0); ctx.fill();
+    ctx.fillStyle = T.card; ctx.fillRect(x, 1220, 790, 272);
+    ctx.fillStyle = T.bar; ctx.fillRect(x, 1220, 790, 82);
     ctx.fillStyle = T.barInk; ctx.font = `600 28px ${SANS}`; ctx.textBaseline = "middle";
-    if (fable) { ctx.font = `700 32px ${SANS}`; ctx.textAlign = "center"; ctx.fillText(title, x + 395, 1262); } else tracked(ctx, title.toUpperCase(), x + 395, 1261, 28 * 0.16);
+    tracked(ctx, title.toUpperCase(), x + 395, 1261, 28 * 0.16);
     const cx = x + 36, cy = 1332, cell = 19.3;
     ctx.strokeStyle = "#dcdcd8"; ctx.lineWidth = 2; ctx.strokeRect(cx, cy, 130, 130);
     for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) {
@@ -443,8 +487,7 @@ export function orderGuide(ctx: CanvasRenderingContext2D, S: number, shop: strin
   ctx.textAlign = "left"; ctx.font = `600 34px ${SANS}`; ctx.fillText(help, 1000 - (hw + mw) / 2, 1724);
   ctx.font = `400 34px ${SANS}`; ctx.fillStyle = SOFT; ctx.fillText(more, 1000 - (hw + mw) / 2 + hw, 1724);
   facts(ctx, copy.facts, 1000, 1790, 28);
-  if (fable) { ctx.fillStyle = T.accent; ctx.font = `400 52px ${SERIF}`; ctx.textAlign = "center"; ctx.fillText(T.wordmark ?? shop, 1000, 1874); }
-  else { ctx.fillStyle = INK; ctx.font = `500 44px ${SERIF}`; tracked(ctx, brandLabel(shop), 1000, 1870, 44 * 0.42); }
+  ctx.fillStyle = INK; ctx.font = `500 44px ${SERIF}`; tracked(ctx, brandLabel(shop), 1000, 1870, 44 * 0.42);
   ctx.restore();
 }
 

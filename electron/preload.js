@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('sora', {
     get: () => ipcRenderer.invoke('downloads:get'),
     choose: () => ipcRenderer.invoke('downloads:choose'),
     open: () => ipcRenderer.invoke('downloads:open'),
+    saveFolder: (name, files) => ipcRenderer.invoke('downloads:saveFolder', name, files),
   },
   // Native menus, dialogs and the window background follow the app's light/dark/system choice.
   setTheme: mode => ipcRenderer.send('theme', mode),

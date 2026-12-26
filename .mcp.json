@@ -19,11 +19,10 @@
       "command": "sh",
       "args": [
         "-c",
-        "cd '/Volumes/Dev/PROJECTS/NEXT JS/sora-stitch' && exec node mcp/dev-proxy.mjs"
+        "cd '/Volumes/Dev/PROJECTS/NEXT JS/sora-stitch-desktop' && exec node mcp/dev-proxy.mjs"
       ],
       "env": {
-        "STITCH_SHOP_NAME": "Fable and Row",
-        "STITCH_SHOP_URL": "fableandrow.etsy.com"
+        "STITCH_MCP_OUTPUT": "/Volumes/Dev/PROJECTS/NEXT JS/sora-stitch/.local-data/mcp"
       }
     }
   }

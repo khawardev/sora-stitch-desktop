@@ -75,6 +75,6 @@ test("workflow: default colours from artwork → clean preview → hero → one 
   const pkg = await call("package_tapestry", { folder, patterns: [{ name: "Red Moon", files: [userZip, pv.preview], hero: photo }, { name: "Blue Sun", files: [pv.preview] }] });
   assert.equal(pkg.zips.length, 2);
   const names = (await unzipFiles(new Uint8Array(await readFile(pkg.zips[0].zip)))).map(e => e.name);
-  assert.deepEqual(names.sort(), ["00-hero-photo.jpg", "00b-hero-photo-square.jpg", "01-info.jpg", "red-moon-order-download/a.pdf", "red-moon-preview.png"]);
+  assert.deepEqual(names.sort(), ["00-hero-photo.jpg", "00b-hero-photo-square.jpg", "00c-hero-photo-3x4.jpg", "01-info.jpg", "red-moon-order-download/a.pdf", "red-moon-preview.png"]);
   assert.match(pkg.zips[1].zip, /blue-sun-tapestry-pattern\.zip$/);
 });

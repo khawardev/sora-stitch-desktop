@@ -1,5 +1,8 @@
 // Machine embroidery files (Janome .jef): read the stitches and threads, then draw them as sewn thread, all at once
 // (listing image, transparent PNG) or stitch by stitch (the stitch-out video). Shared by the Embroidery page and MCP.
+import { brand, themeFor } from "./brand";
+import { createGrid, GRID_WALL } from "./listing-grid";
+
 export type EmbroideryThread = { rgb: [number, number, number]; name: string; code: string };
 // One needle position in 0.1 mm (y down). `jump` means the needle moves there without sewing.
 export type EmbroideryStitch = { x: number; y: number; color: number; jump: boolean };
@@ -131,7 +134,13 @@ export function embroideryCutout(d: EmbroideryDesign, size = 2000) {
 }
 // Square "details" image for a listing: the design, its finished size, stitch count and every thread with its swatch.
 export function embroideryDetails(d: EmbroideryDesign, title: string, size = 2000) {
-  const c = canvasOf(size, size), ctx = c.getContext("2d")!, u = size / 1000, s = designSize(d);
+  const c = canvasOf(size, size), ctx = c.getContext("2d")!, u = size / 1000, s = designSize(d), shop = brand().name, look = themeFor(shop);
+  if (look.id === "fable") {
+    const rows = d.threads.map((t, i): [string, string, string] => [`${i + 1}. ${t.code}`, t.name, `rgb(${t.rgb.join(",")})`]), half = rows.length > 6 ? Math.ceil(rows.length / 2) : rows.length;
+    createGrid(ctx, size, look, shop).facts([`${s.widthIn.toFixed(2)} x ${s.heightIn.toFixed(2)} in`, `${s.widthMm.toFixed(0)} x ${s.heightMm.toFixed(0)} mm`, `${d.stitchCount.toLocaleString("en-US")} stitches`, `${d.threads.length} Janome thread color${d.threads.length === 1 ? "" : "s"}`],
+      (g, b) => { g.fillStyle = GRID_WALL; g.fillRect(b.x, b.y, b.w, b.h); sewInto(g, d, { x: b.x + 50, y: b.y + 50, width: b.w - 100, height: b.h - 100 }); }, [rows.slice(0, half), rows.slice(half)].filter(r => r.length), title);
+    return c;
+  }
   drawBackdrop(ctx, size, size);
   sewInto(ctx, d, { x: 80 * u, y: 70 * u, width: 840 * u, height: 470 * u });
   ctx.fillStyle = "#ffffffd9"; ctx.beginPath(); ctx.roundRect(60 * u, 580 * u, 880 * u, 360 * u, 24 * u); ctx.fill();

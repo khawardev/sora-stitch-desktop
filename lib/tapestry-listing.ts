@@ -2,7 +2,8 @@
 // listing (frame, white cards, tracked labels): what's included, finished size, a clean
 // preview, three ways to follow the pattern and how the order works. Plus the clean preview image on its own (no grid,
 // numbers, title or legend). Everything is drawn from the chart, so the images show exactly the stitches sold.
-import { bar, card, frame, label, orderGuide, ornament, pill, setTheme, tracked } from "./listing-graphics";
+import { bar, card, frame, label, orderGuide, pill, setTheme, tracked } from "./listing-graphics";
+import { createGrid } from "./listing-grid";
 import { allRows, complexity, runsText, tapestryStats, type TapestryPattern } from "./tapestry";
 import { brand } from "./brand";
 
@@ -85,7 +86,7 @@ function drawWritten(ctx: CanvasRenderingContext2D, p: TapestryPattern, b: Box, 
     ctx.fillStyle = INK; ctx.font = `700 ${fs}px ${SANS}`; ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillText(`Row ${r.row} (${r.side})`, b.x, y);
     ctx.font = `400 ${fs * 0.92}px ${SANS}`; ctx.fillStyle = SOFT;
     const words = runsText(p, r.runs).split(" "), lines: string[] = [""];
-    for (const w of words) { const t = lines[lines.length - 1] ? `${lines[lines.length - 1]} ${w}` : w; if (ctx.measureText(t).width > b.w && lines[lines.length - 1]) { if (lines.length === 2) { lines[1] += " …"; break; } lines.push(w); } else lines[lines.length - 1] = t; }
+    for (const w of words) { const t = lines[lines.length - 1] ? `${lines[lines.length - 1]} ${w}` : w; if (ctx.measureText(t).width > b.w && lines[lines.length - 1]) { if (lines.length === 2) { while (ctx.measureText(`${lines[1]} …`).width > b.w) lines[1] = lines[1].slice(0, lines[1].lastIndexOf(" ")); lines[1] += " …"; break; } lines.push(w); } else lines[lines.length - 1] = t; }
     lines.forEach((l, i) => ctx.fillText(l, b.x, y + fs * 1.35 + i * fs * 1.2));
   });
 }
@@ -110,9 +111,32 @@ export function tapestryCleanPreview(p: TapestryPattern, longSide = 2000): HTMLC
   return c;
 }
 
+// Fable & Row's versions (listing-grid.ts).
+function gridListing(ctx: CanvasRenderingContext2D, p: TapestryPattern, id: TapestryListingId, S: number, shop: string, look: ReturnType<typeof useShop>) {
+  const grid = createGrid(ctx, S, look, shop), s = tapestryStats(p), aspect = panelAspect(p), n = p.palette.length, whole = { x: 0, y: 0, w: p.width, h: p.height };
+  const art = (cx: CanvasRenderingContext2D, b: Box) => drawPanel(cx, p, fit(aspect, b), true), inch = (v: number) => +v.toFixed(1);
+  if (id === "info-preview") return grid.preview(art, p.title, [`${p.width} stitches × ${p.height} rows`, `${n} yarn color${n === 1 ? "" : "s"}`, `${inch(s.inches.width)} × ${inch(s.inches.height)} in finished`]);
+  if (id === "info-sizes") return grid.facts([`${inch(s.inches.width)} × ${inch(s.inches.height)} in`, `${s.cm.width.toFixed(0)} × ${s.cm.height.toFixed(0)} cm, panel only`], art, [[
+    ["Chart", `${p.width} stitches × ${p.height} rows`], ["Stitches", `${s.stitches.toLocaleString("en-US")} single crochet`], ["Gauge", `${p.gauge.stitchesPerInch} sc × ${p.gauge.rowsPerInch} rows per inch`],
+    ["Hook", p.gauge.hook ? `${p.gauge.hook} to start` : "To obtain gauge"], ["Yarn", p.gauge.yarn || "Yarn of your choice"], ["Skill level", complexity(p).level],
+  ], p.palette.map((y, i): [string, string] => [y.name, `about ${s.yarn[i].yards} yd (${s.yarn[i].meters} m)`])], "Size and yarn are estimates at the stated gauge: swatch first. Rod and cord are extra.");
+  if (id === "info-included") return grid.included(["Tapestry", "pattern PDFs"], [
+    grid.page("Pattern graph", "The whole chart on one page.", (cx, b) => drawGrid(cx, p, whole, b)),
+    grid.page("Color blocks", "Every row counted, with a tick box.", (cx, b) => drawBlocks(cx, p, b, 16)),
+    grid.page("Written instructions", "The same rows in words.", (cx, b) => drawWritten(cx, p, b, 9)),
+  ], [["4", "PDFs, plus a", "numbered chart image"], [String(n), `yarn color${n === 1 ? "" : "s"}, with`, "yardage for each"], [String(p.height), "rows, all charted", "and written out"], ["3", "ways to follow", "the same pattern"]]);
+  const pad = (b: Box) => ({ x: b.x + 60, y: b.y + 70, w: b.w - 110, h: b.h - 110 });
+  grid.panels([
+    { draw: (cx, b) => drawGrid(cx, p, busyWindow(p, 18, 40), b), name: "Graph", lines: ["One square is one", "single crochet."] },
+    { draw: (cx, b) => drawBlocks(cx, p, pad(b), 12), name: "Color blocks", lines: ["Count each color", "along the row."] },
+    { draw: (cx, b) => drawWritten(cx, p, pad(b), 7), name: "Written rows", lines: ["The same rows,", "word for word."] },
+  ], "All three are included");
+}
+
 export function renderTapestryListing(p: TapestryPattern, id: TapestryListingId, S = 2000, shop = brand().name): HTMLCanvasElement {
   const look = useShop(shop), { c, ctx } = newCanvas(S, S), s = tapestryStats(p), aspect = panelAspect(p);
   if (id === "info-order-download") { orderGuide(ctx, S, shop, "tapestry"); return c; }
+  if (look.id === "fable") { gridListing(ctx, p, id, S, shop, look); return c; }
   if (id === "info-preview") {
     frame(ctx, S, S, "Pattern Preview", shop);
     const b = { x: S * 0.12, y: S * 0.2, w: S * 0.76, h: S * 0.67 }; card(ctx, b);
@@ -179,34 +203,51 @@ export function renderTapestryListing(p: TapestryPattern, id: TapestryListingId,
 // The shop's own "No AI, all the patterns made by me" clip (public/videos/tapestry-made-by-me.mp4, 2x speed), added to the listing
 // folder of every zip after the generated video.
 export const TAPESTRY_MADE_BY_ME = { path: "/videos/tapestry-made-by-me.mp4", name: `${String(TAPESTRY_LISTING.length + 2).padStart(2, "0")}-made-by-me.mp4` };
-export const TAPESTRY_HERO_NAME = "00-hero-photo", TAPESTRY_HERO_SQUARE_NAME = "00b-hero-photo-square";
-// `heading` is the cover's craft line (the filet hero reuses this with "FILET CROCHET PATTERN").
-export function renderTapestryHero(_p: TapestryPattern | null, photo: CanvasImageSource & { width: number; height: number }, size = 2000, square = false, shop = brand().name, heading = "TAPESTRY CROCHET PATTERN"): HTMLCanvasElement {
-  const look = useShop(shop), fable = look.id === "fable";
-  // 4:5 portrait (or 1:1 when square), `size` wide.
-  const H = square ? size : Math.round(size * 1.25), { c, ctx } = newCanvas(size, H), S = size / 2000;
+export const TAPESTRY_HERO_NAME = "00-hero-photo", TAPESTRY_HERO_SQUARE_NAME = "00b-hero-photo-square", TAPESTRY_HERO_TALL_NAME = "00c-hero-photo-3x4";
+export const HERO_TALL = 4 / 3; // height / width of the 3:4 cover
+// `heading` is the cover's craft line (the filet hero reuses this with "FILET CROCHET PATTERN"). "\n" starts a new line, which
+// moves the photo down; a line too wide for the cover is drawn smaller.
+export function renderTapestryHero(_p: TapestryPattern | null, photo: CanvasImageSource & { width: number; height: number }, size = 2000, square = false, shop = brand().name, heading = "TAPESTRY CROCHET PATTERN", ratio = 1.25, plainRatio = 1): HTMLCanvasElement {
+  const look = useShop(shop);
+  // 4:5 portrait unless `ratio` (height / width) says otherwise. `square` (no heading) is 1:1 unless `plainRatio` does. `size` wide.
+  const H = Math.round(size * (square ? plainRatio : ratio)), { c, ctx } = newCanvas(size, H), S = size / 2000;
   ctx.imageSmoothingQuality = "high";
+  // The photo scaled to fill `w` (cropped, never stretched), centred on the wall hanging as far as its edges allow.
+  const subject = subjectBox(photo), clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const fill = (c2: CanvasRenderingContext2D, w: { x: number; y: number; w: number; h: number }) => {
+    const k = Math.max(w.w / photo.width, w.h / photo.height), pw = photo.width * k, ph = photo.height * k;
+    c2.drawImage(photo, clamp(w.x + w.w / 2 - subject.cx * k, w.x + w.w - pw, w.x), clamp(w.y + w.h / 2 - subject.cy * k, w.y + w.h - ph, w.y), pw, ph);
+  };
+  if (look.id === "fable") {
+    // "TAPESTRY CROCHET PATTERN" -> "Tapestry crochet pattern", line by line.
+    const lines = square ? [] : heading.split("\n").map(t => t.toLowerCase().replace(/\p{L}/u, ch => ch.toUpperCase()));
+    createGrid(ctx, size, look, shop, H / S).cover(lines, "Instant PDF", fill);
+    return c;
+  }
   ctx.fillStyle = look.panel; ctx.fillRect(0, 0, size, H);
-  ctx.fillStyle = INK; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.font = `700 ${84 * S}px ${SANS}`;
-  if (!square && fable) { ctx.font = `400 ${104 * S}px ${look.serif}`; ctx.fillText(heading.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()), size / 2, 150 * S); ornament(ctx, size / 2, 192 * S, 140 * S); }
-  else if (!square) tracked(ctx, heading, size / 2, 168 * S, 8 * S);
+  ctx.fillStyle = INK; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+  const lines = square ? [] : heading.split("\n"), extra = Math.max(0, lines.length - 1) * 116 * S;
+  lines.forEach((line, i) => {
+    const y = 168 * S + i * 116 * S, font = (k: number) => `700 ${84 * S * k}px ${SANS}`;
+    ctx.font = font(1);
+    const fit = Math.min(1, 1880 * S / (ctx.measureText(line).width + 8 * S * line.length));
+    ctx.font = font(fit);
+    tracked(ctx, line, size / 2, y, 8 * S * fit);
+  });
 
   // The photo covers everything below the heading (scaled to fill, cropped, never stretched), centred on the wall
   // hanging as far as the photo's edges allow, so no gap is left to fill.
-  const WIN = square ? { x: 60 * S, y: 60 * S, w: 1880 * S, h: H - 120 * S } : { x: 60 * S, y: 240 * S, w: 1880 * S, h: H - 300 * S };
-  const b = subjectBox(photo), k = Math.max(WIN.w / photo.width, WIN.h / photo.height), pw = photo.width * k, ph = photo.height * k;
-  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-  const x0 = clamp(WIN.x + WIN.w / 2 - b.cx * k, WIN.x + WIN.w - pw, WIN.x), y0 = clamp(WIN.y + WIN.h / 2 - b.cy * k, WIN.y + WIN.h - ph, WIN.y);
+  const WIN = square ? { x: 60 * S, y: 60 * S, w: 1880 * S, h: H - 120 * S } : { x: 60 * S, y: 240 * S + extra, w: 1880 * S, h: H - 300 * S - extra };
   ctx.save();
-  ctx.beginPath(); ctx.roundRect(WIN.x, WIN.y, WIN.w, WIN.h, (fable ? 120 : 56) * S); ctx.clip();
-  ctx.drawImage(photo, x0, y0, pw, ph);
+  ctx.beginPath(); ctx.roundRect(WIN.x, WIN.y, WIN.w, WIN.h, 56 * S); ctx.clip();
+  fill(ctx, WIN);
   ctx.restore();
 
-  // "INSTANT PDF" pill, top right of the photo (Fable: bottom left).
+  // "INSTANT PDF" pill, top right of the photo.
   const fs = 72 * S, sp = fs * 0.08, h = 140 * S, text = "INSTANT PDF";
   ctx.font = `800 ${fs}px ${SANS}`;
   const tw = [...text].reduce((a, ch) => a + ctx.measureText(ch).width, 0) + sp * (text.length - 1), w = tw + 128 * S;
-  const px = fable ? WIN.x + 72 * S : WIN.x + WIN.w - 48 * S - w, py = fable ? WIN.y + WIN.h - 72 * S - h : WIN.y + 48 * S;
+  const px = WIN.x + WIN.w - 48 * S - w, py = WIN.y + 48 * S;
   pill(ctx, px, py, w, h);
   ctx.fillStyle = look.barInk; ctx.textBaseline = "middle"; tracked(ctx, text, px + w / 2, py + h / 2 + 3 * S, sp);
   return c;

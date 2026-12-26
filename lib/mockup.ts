@@ -4,7 +4,8 @@ import { facts, isListingGraphic, LISTING_GRAPHICS, renderListingGraphic, tracke
 import { loadCanvasFonts } from "./canvas-fonts";
 import { hoopCrop } from "./pattern";
 import type { Pattern } from "./types";
-import { brand, brandLabel } from "./brand";
+import { brand, brandLabel, themeFor, type Theme } from "./brand";
+import { createGrid, GRID_WALL } from "./listing-grid";
 import { HAND_CLEAN, HAND_COVERS, isHandClean, isHandCover, renderHandClean, renderHandCover } from "./hand-cover";
 
 // Listing mockups: the pattern stitched with the real stitch (stitch-texture.ts) onto real Aida (photographed cells),
@@ -701,6 +702,21 @@ export function drawDisplay(ctx: CanvasRenderingContext2D, p: Pattern, kind: "fr
 
 const COVER_SERIF = '"Cormorant Garamond", Georgia, serif', COVER_SANS = "Manrope, sans-serif", COVER_INK = "#1d1d1b";
 
+// Fable & Row's cover templates: the grid cover with the customer's photo and the hoop side by side.
+function gridCover(p: Pattern, scene: CoverScene, grid: ReturnType<typeof createGrid>, look: Theme, rng: Rng, photo?: CanvasImageSource) {
+  const [heading, tag] = scene === "cover-photo" ? [p.title.trim() || "Custom pattern", "Cross stitch from your photo"] : scene === "cover-made-from" ? ["Made from your photo", "Custom cross stitch"] : ["Personalize your pattern", "Add a name or date"];
+  grid.cover([heading], tag, (c, b) => {
+    c.fillStyle = GRID_WALL; c.fillRect(b.x, b.y, b.w, b.h);
+    const pair = photo && scene !== "cover-personalize", cy = b.y + b.h / 2 + (pair ? 10 : 50), R = Math.min(pair ? 460 : 540, b.h * 0.42);
+    birchHoop(c, p, pair ? 1370 : 1000, cy, R, rng);
+    if (!pair) return;
+    const iw = (photo as { width: number }).width, ih = (photo as { height: number }).height, s = Math.min(580 / iw, R * 1.7 / ih), w = iw * s, h = ih * s;
+    c.fillStyle = "#ffffff"; c.fillRect(480 - w / 2 - 20, cy - h / 2 - 20, w + 40, h + 40); c.drawImage(photo, 480 - w / 2, cy - h / 2, w, h);
+    c.fillStyle = look.ink; c.textAlign = "center"; c.textBaseline = "alphabetic"; c.font = `500 46px ${look.serif}`;
+    c.fillText("Your photo", 480, b.y + b.h - 36); c.fillText("Your pattern", 1370, b.y + b.h - 36);
+  }, [["Digital PDF", "cross stitch pattern"], ["Made to order", "from your details"], ["48 hours", "until it is ready"]]);
+}
+
 // Cover templates in the shop's infographic look, laid out on a 2000px grid and scaled: wordmark, heading, black bar,
 // highlighted subline, the photo card and arrow into the hoop, and the facts line.
 function renderCover(p: Pattern, scene: CoverScene, size: number, photo?: CanvasImageSource): HTMLCanvasElement {
@@ -708,6 +724,8 @@ function renderCover(p: Pattern, scene: CoverScene, size: number, photo?: Canvas
   if (!ctx) throw new Error("Mockups aren't supported by this browser.");
   const rng = seeded(p.width * 31 + p.height + scene.length);
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  const shop = brand(p.pdfSettings).name, look = themeFor(shop);
+  if (look.id === "fable") { gridCover(p, scene, createGrid(ctx, size, look, shop), look, rng, photo); return canvas; }
   ctx.scale(size / 2000, size / 2000);
   ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, 2000, 2000);
   ctx.fillStyle = "#f2f2f1"; ctx.fillRect(48, 48, 1904, 1904);
@@ -841,12 +859,12 @@ function shopScene(ctx: CanvasRenderingContext2D, p: Pattern, scene: "painted-st
 
 // `closeUp` and `frameAspect` shape the drawn frame and hoop (the AI photo's layout references).
 // `photo`: the customer's photo for the cover templates' "your photo" card (without it they show the hoop alone).
-export function renderMockup(p: Pattern, scene: MockupSceneId | ReferenceScene, size = 2000, options: { closeUp?: boolean; frameAspect?: number; fabric?: Fabric; photo?: CanvasImageSource } = {}): HTMLCanvasElement {
+export function renderMockup(p: Pattern, scene: MockupSceneId | ReferenceScene, size = 2000, options: { closeUp?: boolean; frameAspect?: number; fabric?: Fabric; photo?: CanvasImageSource; bundle?: boolean } = {}): HTMLCanvasElement {
   // A design cut to a circle can fill more of the hoop: it has no corners to keep clear of the rim.
   const cut = scene === "hoop-photo" || scene === "hoop-christmas" ? hoopCrop(p) : p, circleFill = cut !== p ? 0.92 : undefined;
   p = cut;
   // Infographics (pattern preview, what's included, chart styles) are drawn from the chart itself, not stitched.
-  if (isListingGraphic(scene)) return renderListingGraphic(p, scene, size);
+  if (isListingGraphic(scene)) return renderListingGraphic(p, scene, size, undefined, options.bundle);
   if (isCover(scene)) return renderCover(p, scene, size, options.photo);
   if (isHandCover(scene)) {
     const photo = textures?.images[HAND_COVERS.find(c => c.id === scene)!.file] as (CanvasImageSource & { width: number; height: number }) | undefined;

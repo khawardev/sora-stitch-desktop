@@ -1,8 +1,7 @@
-import { cellPath, COLOR_DEFAULTS, COLORS, eachCell, gridSpan, imageToColor, neighbours, ROW, SHAPES, toColour, type ColorGrid, type Shape } from "./color-mosaic";
+import { cellPath, COLORS, eachCell, gridSpan, neighbours, ROW, toColour, type ColorGrid, type Shape } from "./color-mosaic";
 import { FONT_5X7 } from "./pixel-font";
-import type { PixelBuffer } from "./types";
 
-// Front covers for the colour mystery book, painted from the book's own pictures. Everything is measured in inches × `u`
+// Front covers for the colour mystery book, painted from the book's own finished pictures (its grids, so colours and hand edits match the inside). Everything is measured in inches × `u`
 // (pixels per inch). The canvas runs from the spine fold to the outside bleed; text stays inside `live`.
 export const COVER_DESIGNS = {
   bright: "Bright", question: "Question mark", pencil: "Pencil reveal", shapes: "Four shapes", letters: "Letter tiles",
@@ -12,9 +11,12 @@ export type CoverDesign = keyof typeof COVER_DESIGNS;
 export const PROPS = ["glass"] as const;
 export type Props = Partial<Record<(typeof PROPS)[number], CanvasImageSource & { width: number; height: number }>>;
 // `blackDone`: the book prints black cells black, so uncoloured cells never show a code for black.
-export type CoverInput = { blackDone?: boolean; props?: Props; title: string; author: string; count: number; pictures: PixelBuffer[]; shapes: Shape[] };
+// `grids`: the cover picture, then others. `four`: the cover picture in each of SHAPES, in COVER_CELLS. `backs`: the pictures on the back cover.
+export type CoverInput = { blackDone?: boolean; props?: Props; title: string; author: string; count: number; grids: ColorGrid[]; four: ColorGrid[]; backs: ColorGrid[]; shapes: Shape[] };
 export type Ctx = CanvasRenderingContext2D;
 export type Face = { ctx: Ctx; u: number; W: number; H: number; x0: number; x1: number; y0: number; y1: number; cx: number; blackDone?: boolean };
+// Columns × rows of a picture that runs edge to edge: finer than a puzzle, the same block in every shape.
+export const COVER_CELLS: Record<Shape, readonly [number, number]> = { square: [44, 59], dot: [43, 67], diamond: [31, 83], hexagon: [42, 65] };
 const INK = "#07070a", FONT = "Manrope, sans-serif";
 export const css = (v: number) => v < 0 ? "#ffffff" : `rgb(${COLORS[v].rgb.join()})`;
 export const colour = (name: string) => css(COLORS.findIndex(c => c.name === name));
@@ -64,7 +66,7 @@ function sideBySide(f: Face, t: Numbered, y: number, accent: string, tiles: bool
   } else line(ctx, t.number, f.x0 + nw / 2, y + h, size, nw * 1.01, { ...BIG, fill: accent });
   let at = y; for (const s of two) { const z = fitSize(ctx, s, right, BIG); at += z * CAP; line(ctx, s, f.x1 - right / 2, at, z, right * 1.01, BIG); at += lead; }
   y += h + .33 * u;
-  if (t.last) { const st = { chunky: .1, spacing: .05 }, z = Math.min(1.5 * u, fitSize(ctx, t.last, w, st)); y += z * CAP; line(ctx, t.last, f.cx, y, z, w * 1.01, { ...st, fill: accent }); y += .3 * u; }
+  if (t.last) { const st = { chunky: .1, spacing: .05 }, z = Math.min(1.5 * u, fitSize(ctx, t.last, w * .94, st)), h = z * CAP + .3 * u; ctx.fillStyle = accent; ctx.beginPath(); ctx.roundRect(f.x0, y - .06 * u, w, h, .14 * u); ctx.fill(); line(ctx, t.last, f.cx, y - .06 * u + h / 2 + z * CAP / 2, z, w * .95, { ...st, fill: "#000" }); y += h + .14 * u; }
   return y;
 }
 // The number in coded cells, the words in white, the last part one letter to a tile.
@@ -118,7 +120,7 @@ function lens(f: Face, glass: NonNullable<Props["glass"]>, g: ColorGrid, x0: num
   const { ctx, u } = f, k = tall * u / glass.height, lx = x + (LENS.x - glass.width / 2) * k * (flip ? -1 : 1), ly = y + (LENS.y - glass.height / 2) * k, rad = LENS.r * k, big = tall * .117 * u, reachOut = Math.ceil(rad / big) + 1;
   ctx.save(); ctx.beginPath(); ctx.arc(lx, ly, rad * 1.04, 0, 7); ctx.clip(); ctx.fillStyle = "#000"; ctx.fillRect(lx - rad * 2, ly - rad * 2, rad * 4, rad * 4);
   for (let q = -reachOut; q <= reachOut; q++) for (let c = -reachOut; c <= reachOut; c++) {
-    const gx = Math.floor((lx - x0) / p) + c, gy = Math.floor((ly - y0) / p) + q, v = g.cells[Math.max(0, Math.min(g.rows - 1, gy)) * g.cols + Math.max(0, Math.min(g.cols - 1, gx))], X = lx + c * big, Y = ly + q * big, done = c + q < 0 || !toColour(v, f.blackDone);
+    const gx = Math.floor((lx - x0) / p) + c, gy = Math.floor((ly - y0) / (p * ROW[g.shape])) + q, v = g.cells[Math.max(0, Math.min(g.rows - 1, gy)) * g.cols + Math.max(0, Math.min(g.cols - 1, gx))], X = lx + c * big, Y = ly + q * big, done = c + q < 0 || !toColour(v, f.blackDone);
     cell(ctx, "square", X, Y, big, done ? css(v) : "#fff"); coded(ctx, v, X, Y, big * 1.2, !done ? "#55555d" : isDark(v) ? "rgba(255,255,255,.85)" : "rgba(0,0,0,.65)");
   }
   ctx.restore(); prop(f, glass, x, y, tall, 0, flip);
@@ -161,8 +163,17 @@ function pill(f: Face, s: string, cx: number, cy: number, size: number, fill: st
 }
 
 // ---------- Pictures ----------
-const dims = (shape: Shape, cols: number, ratio: number): [number, number] => { const r = Math.max(3, Math.round(cols * ratio / ROW[shape])); return [cols, shape === "square" ? r : r | 1]; };
-const mosaic = (px: PixelBuffer, shape: Shape, cols: number, ratio: number, crop = true) => imageToColor(px, shape, { ...COLOR_DEFAULTS, crop }, dims(shape, cols, ratio));
+// Where a whole grid sits inside a box: as large as fits, centred across.
+function fit(g: ColorGrid, x: number, y: number, w: number, h: number) {
+  const s = gridSpan(g), p = Math.min(w / s.w, h / s.h);
+  return { p, x: x + (w - s.w * p) / 2, y: y + (h - s.h * p) / 2, w: s.w * p, h: s.h * p };
+}
+// Paints with a picture edge to edge between `top` and `bottom`. What doesn't fit is cut more at the bottom than at the top: that keeps a portrait's face.
+function filled(f: Face, g: ColorGrid, top: number, bottom: number, draw: (b: { p: number; x: number; y: number }) => void) {
+  const { ctx, W } = f, s = gridSpan(g), p = W / s.w; ctx.save(); ctx.beginPath(); ctx.rect(0, top, W, bottom - top); ctx.clip(); ctx.fillStyle = "#000"; ctx.fillRect(0, top, W, bottom - top);
+  draw({ p, x: 0, y: top - Math.max(0, s.h * p - (bottom - top)) * .4 }); ctx.restore();
+}
+const floor = (f: Face, input: CoverInput) => f.H - (input.author ? BAND * f.u : 0); // where the author's band starts
 // The plain background: the commonest border colour and everything it reaches from the border.
 export function background(g: ColorGrid) {
   const edge: number[] = [], votes = new Map<number, number>(), out = new Set<number>();
@@ -171,31 +182,12 @@ export function background(g: ColorGrid) {
   while (todo.length) { const i = todo.pop()!; if (out.has(i)) continue; out.add(i); for (const j of around[i]) if (g.cells[j] === bg && !out.has(j)) todo.push(j); }
   return { colour: bg, cells: out };
 }
-// The part of a picture its subject fills, `ratio` = height ÷ width. `zoom` under 1 closes in on the top of the subject (its head).
-function focus(px: PixelBuffer, ratio: number, zoom = 1, pad = .06): PixelBuffer {
-  const g = mosaic(px, "square", 40, px.height / px.width), bg = background(g).cells, k = px.width / 40, xs: number[] = [], ys: number[] = [];
-  eachCell(g, i => { if (!bg.has(i)) { xs.push(i % 40); ys.push(Math.floor(i / 40)); } });
-  if (!xs.length) return px;
-  const x0 = Math.min(...xs) * k, x1 = (Math.max(...xs) + 1) * k, y0 = Math.min(...ys) * k, y1 = (Math.max(...ys) + 1) * k;
-  let w = (x1 - x0) * zoom, cx = (x0 + x1) / 2;
-  if (zoom < 1) { const top = xs.filter((_, i) => ys[i] * k < y0 + w * ratio * .5); cx = (Math.min(...top) + Math.max(...top) + 1) / 2 * k; } else w = Math.max(w, (y1 - y0) / ratio);
-  w *= 1 + pad * 2; const h = w * ratio, left = Math.round(cx - w / 2), up = Math.round(zoom < 1 ? y0 - h * pad : (y0 + y1) / 2 - h / 2), W = Math.round(w), H = Math.round(h), data = new Uint8ClampedArray(W * H * 4);
-  // Outside the picture its edge repeats, so a plain background carries on.
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const j = (Math.min(px.height - 1, Math.max(0, y + up)) * px.width + Math.min(px.width - 1, Math.max(0, x + left))) * 4; data.set(px.data.subarray(j, j + 4), (y * W + x) * 4); }
-  return { width: W, height: H, data };
-}
 export function cell(ctx: Ctx, shape: Shape, x: number, y: number, p: number, fill: string) { ctx.fillStyle = fill; cellPath(ctx, shape, x, y, p); ctx.fill(); }
 export function coded(ctx: Ctx, v: number, x: number, y: number, p: number, fill: string) { if (v < 0) return; ctx.fillStyle = fill; ctx.font = `700 ${p * .5}px ${FONT}`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(COLORS[v].code, x, y + p * .03); }
 // Every cell of a grid whose top-left is at (x, y).
 export const place = (g: ColorGrid, x: number, y: number, p: number, draw: (i: number, x: number, y: number, v: number) => void) => eachCell(g, (i, cx, cy) => draw(i, x + cx * p, y + cy * p, g.cells[i]));
-// Soft light behind a subject.
-function glow(f: Face, x: number, y: number, r: number, rgb: string, strength: number) {
-  const g = f.ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(${rgb},${strength})`); g.addColorStop(1, `rgba(${rgb},0)`); f.ctx.fillStyle = g; f.ctx.fillRect(0, 0, f.W, f.H);
-}
 const RAINBOW = ["Magenta", "Red", "Red Orange", "Orange", "Golden Yellow", "Yellow", "Lime", "Green", "Mint", "Sky Blue", "Blue", "Lavender"];
 
-// The first picture's own background colour: the bright design's wall.
-export const brightColour = (i: Pick<CoverInput, "pictures">) => background(mosaic(i.pictures[0], "square", 40, 4 / 3)).colour;
 export const shade = (v: number, k: number) => COLORS[Math.max(0, v)].rgb.map(c => Math.round(k < 0 ? c * (1 + k) : c + (255 - c) * k));
 
 // The soft wall: squares .39" apart with a wide gap and round corners. `fill` gives a square's colour from its column and row.
@@ -225,38 +217,36 @@ function strip(f: Face, from: number, width: number) {
 
 // ---------- Designs ----------
 const DRAW: Record<CoverDesign, (f: Face, i: CoverInput) => void> = {
-  // The picture shows only through a giant question mark; around it the page is still dark, codes waiting.
+  // The picture shines through a giant question mark; the rest of it is dimmed.
   question(f, input) {
-    const { ctx, u, W, H } = f, cols = 50, p = W / cols, mask = document.createElement("canvas"), m = 8;
-    const end = heading(f, input, f.y0, 1.5, ["#fff", colour("Golden Yellow")]);
+    const { ctx, u, W, H } = f, mask = document.createElement("canvas"), m = 8, end = heading(f, input, f.y0, 1.5, ["#fff", colour("Golden Yellow")]);
     mask.width = Math.ceil(W / m); mask.height = Math.ceil(H / m);
-    const mx = mask.getContext("2d", { willReadFrequently: true })!, top = end + .1 * u, bottom = f.y1;
+    const mx = mask.getContext("2d", { willReadFrequently: true })!, top = end + .25 * u, bottom = f.y1;
     // Drawn, not typed: a font's own dot sits too close to the stem to stay apart in cells.
     const q = (bottom - top) / m, at = (x: number, y: number) => [f.cx / m + (x - .33) * q, top / m + y * q] as const;
-    mx.lineWidth = .215 * q; mx.lineCap = "round"; mx.beginPath(); mx.moveTo(...at(.115, .33)); mx.arc(...at(.33, .325), .215 * q, Math.PI, Math.PI * 2.22); mx.quadraticCurveTo(...at(.33, .52), ...at(.33, .635)); mx.stroke();
-    mx.beginPath(); mx.arc(...at(.33, .885), .115 * q, 0, 7); mx.fill();
+    mx.lineWidth = .23 * q; mx.lineCap = "round"; mx.beginPath(); mx.moveTo(...at(.06, .375)); mx.arc(...at(.33, .37), .27 * q, Math.PI, Math.PI * 2.2); mx.quadraticCurveTo(...at(.33, .57), ...at(.33, .65)); mx.stroke();
+    mx.beginPath(); mx.arc(...at(.33, .895), .115 * q, 0, 7); mx.fill();
     const alpha = mx.getImageData(0, 0, mask.width, mask.height).data;
     const inside = (x: number, y: number) => alpha[(Math.min(mask.height - 1, Math.max(0, Math.round(y / m))) * mask.width + Math.min(mask.width - 1, Math.max(0, Math.round(x / m)))) * 4 + 3] > 127;
-    const tall = bottom - top, wide = tall * .68, g = mosaic(focus(input.pictures[0], tall / wide, 1, -.04), "square", Math.round(wide / p), tall / wide), x0 = f.cx - g.cols * p / 2, codes = mosaic(input.pictures[0], "square", cols, H / W);
-    glow(f, f.cx, top + tall * .45, 4.6 * u, COLORS[Math.max(0, background(g).colour)].rgb.join(), .28);
-    place(codes, 0, end - end % p, p, (i, x, y, v) => { if (y < H + p) { cell(ctx, "square", x, y, p, `rgba(38,38,50,${(ease(end, end + 1.2 * u, y) * .85).toFixed(2)})`); if (y > end + .8 * u && toColour(v, f.blackDone)) coded(ctx, v, x, y, p, "#4c4c5c"); } });
-    place(g, x0, end - end % p + Math.round((top - end) / p) * p, p, (_, x, y, v) => { if (inside(x, y)) { ctx.fillStyle = "#000"; ctx.fillRect(x - p / 2, y - p / 2, p, p); cell(ctx, "square", x, y, p, css(v)); } });
+    // Black inside the mark is grey, or a dark picture would lose the mark's shape.
+    filled(f, input.four[0], end + .05 * u, floor(f, input), b => place(input.four[0], b.x, b.y, b.p, (_, x, y, v) => cell(ctx, "square", x, y, b.p, !inside(x, y) ? `rgb(${shade(v, -.55).join()})` : v ? css(v) : "#3a3a46")));
+    ctx.fillStyle = "#000"; ctx.beginPath(); ctx.roundRect(f.x0 - .1 * u, bottom - 1.62 * u, 2.1 * u, 1.8 * u, .14 * u); ctx.fill();
     line(ctx, String(input.count), f.x0 + .95 * u, bottom - .62 * u, 1.1 * u, 1.9 * u, { chunky: .1, spacing: .03, fill: colour("Golden Yellow") });
     line(ctx, "HIDDEN", f.x0 + .95 * u, bottom - .28 * u, .27 * u, 1.9 * u, { spacing: .08 }); line(ctx, "PICTURES", f.x0 + .95 * u, bottom + .04 * u, .27 * u, 1.9 * u, { spacing: .08 });
   },
   // A pencil colours the page in: finished on one side, codes on the other.
   pencil(f, input) {
-    const { ctx, u, W, H } = f, end = heading(f, input, f.y0, 1.5, ["#fff", colour("Golden Yellow")]), cols = 40, p = W / cols, top = end + .12 * u;
-    const g = mosaic(focus(input.pictures[0], (H - top) / W, .8), "square", cols, (H - top) / W), y0 = H - gridSpan(g).h * p, tip = { x: W * .64, y: top + (H - top) * .66 };
+    const { ctx, u, W } = f, top = heading(f, input, f.y0, 1.5, ["#fff", colour("Golden Yellow")]) + .05 * u, bottom = floor(f, input), g = input.four[0], tip = { x: W * .74, y: top + (bottom - top) * .68 };
     const edge = (X: number, Y: number) => (X - tip.x) * .8 + (Y - tip.y) * .6 + Math.sin(Y / u * 2.4) * .16 * u;
-    place(g, 0, y0, p, (i, X, Y, v) => {
-      if (Y < top) return;
-      const e = edge(X, Y) + (noise(i) - .5) * .5 * u;
-      if (e < 0 || !toColour(v, f.blackDone)) cell(ctx, "square", X, Y, p, css(v)); else { cell(ctx, "square", X, Y, p, "#fff"); coded(ctx, v, X, Y, p, "#8b8b94"); }
+    filled(f, g, top, bottom, b => {
+      place(g, b.x, b.y, b.p, (i, X, Y, v) => {
+        const e = edge(X, Y) + (noise(i) - .5) * .5 * u;
+        if (e < 0 || !toColour(v, f.blackDone)) cell(ctx, "square", X, Y, b.p, css(v)); else { cell(ctx, "square", X, Y, b.p, "#fff"); coded(ctx, v, X, Y, b.p, "#8b8b94"); }
+      });
+      // The pencil has the colour of the cell under its tip.
+      const at = g.cells[Math.floor((tip.y - b.y) / b.p) * g.cols + Math.floor(tip.x / b.p) - 1];
+      pencilAt(ctx, tip.x, tip.y, -Math.PI / 4.2, 1.05 * u, 8 * u, css(at < 1 ? 7 : at));
     });
-    // The pencil has the colour of the cell under its tip.
-    const at = g.cells[Math.min(g.rows - 1, Math.floor((tip.y - y0) / p)) * cols + Math.floor(tip.x / p) - 1];
-    ctx.save(); ctx.beginPath(); ctx.rect(0, top, W, H); ctx.clip(); pencilAt(ctx, tip.x, tip.y, -Math.PI / 4.2, 1.05 * u, 8 * u, css(at < 1 ? 7 : at)); ctx.restore();
     pill(f, strap(input), f.cx, f.y1 - .15 * u, .27, "#000", "#fff");
   },
   // One picture in all four cell shapes.
@@ -266,16 +256,14 @@ const DRAW: Record<CoverDesign, (f: Face, i: CoverInput) => void> = {
     const n = numbered(input.title); let y: number;
     if (n) y = sideBySide(f, n, kicker(f, input, f.y0, colour("Golden Yellow")), colour("Golden Yellow"), true) + .02 * u;
     else { y = heading(f, input, f.y0, 1.35, ["#fff", colour("Mint")]); line(ctx, shapeLine(input), f.cx, y + .24 * u, .25 * u, W * .86, { fill: colour("Golden Yellow"), spacing: .07 }); y += .48 * u; }
-    const w = f.x1 - f.x0, h = f.y1 - y, gap = .08 * u, px = focus(input.pictures[0], h / w, .8);
-    SHAPES.forEach((shape, k) => {
-      const c = k % 2, r = k >> 1, cols = shape === "diamond" ? 34 : 44, g = mosaic(px, shape, cols, h / w), s = gridSpan(g), p = Math.max(w / s.w, h / s.h);
-      ctx.save(); ctx.beginPath(); ctx.roundRect(f.x0 + c * (w + gap) / 2, y + r * (h + gap) / 2, (w - gap) / 2, (h - gap) / 2, .2 * u); ctx.clip();
-      ctx.fillStyle = "#000"; ctx.fillRect(f.x0, y, w, h);
-      place(g, f.x0 + (w - s.w * p) / 2, y + (h - s.h * p) / 2, p, (_, X, Y, v) => cell(ctx, shape, X, Y, p, css(v)));
+    const h = floor(f, input) - y, gap = .08 * u, glass = n && input.props?.glass;
+    input.four.forEach((g, k) => {
+      const c = k % 2, r = k >> 1;
+      ctx.save(); ctx.beginPath(); ctx.rect(c * (W + gap) / 2, y + r * (h + gap) / 2, (W - gap) / 2, (h - gap) / 2); ctx.clip();
+      filled(f, g, y, y + h, b => { place(g, b.x, b.y, b.p, (_, X, Y, v) => cell(ctx, g.shape, X, Y, b.p, css(v))); });
       ctx.restore();
     });
-    const glass = n && input.props?.glass, near = mosaic(px, "square", 44, h / w);
-    if (glass) lens(f, glass, near, f.x0, y, w / 44, f.x0 + w * .27, y + h * .73, 2.9, true);
+    if (glass) { const g = input.four[0], p = W / g.cols; lens(f, glass, g, 0, y - Math.max(0, g.rows * p - h) * .4, p, f.x0 + .95 * u, y + h * .76, 2.2, true); }
     if (!n) badge(f, input, f.cx, y + h / 2, .95);
   },
   // The first title line is itself a puzzle, over a wall of pictures still to be coloured.
@@ -303,24 +291,26 @@ const DRAW: Record<CoverDesign, (f: Face, i: CoverInput) => void> = {
     // Six pictures, each coloured in a little further than the last.
     const bottom = f.y1, cols = 3, gap = .16 * u, cw = (w - gap * 2) / cols, ch = (bottom - y - gap) / 2;
     for (let k = 0; k < 6; k++) {
-      const shape = SHAPES[k % 4], g = mosaic(focus(input.pictures[k % input.pictures.length], ch / cw, 1, .08), shape, shape === "diamond" ? 17 : 24, ch / cw), s = gridSpan(g), p = Math.max(cw / s.w, ch / s.h), x = f.x0 + (k % cols) * (cw + gap), top = y + Math.floor(k / cols) * (ch + gap);
-      ctx.save(); ctx.beginPath(); ctx.roundRect(x, top, cw, ch, .12 * u); ctx.clip(); ctx.fillStyle = "#000"; ctx.fillRect(x, top, cw, ch);
-      place(g, x + (cw - s.w * p) / 2, top + (ch - s.h * p) / 2, p, (i, X, Y, v) => { const open = toColour(v, f.blackDone) && (X - x) / cw + (Y - top) / ch + (noise(i) - .5) * .25 > [1.15, 1.3, 1.45, 1.6, 1.8, 3][k]; cell(ctx, shape, X, Y, p, open ? "#fff" : css(v)); if (open) coded(ctx, v, X, Y, p, "#8b8b94"); });
+      const g = input.grids[k % input.grids.length], b = fit(g, f.x0 + (k % cols) * (cw + gap), y + Math.floor(k / cols) * (ch + gap), cw, ch);
+      ctx.save(); ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, .12 * u); ctx.clip(); ctx.fillStyle = "#000"; ctx.fillRect(b.x, b.y, b.w, b.h);
+      place(g, b.x, b.y, b.p, (i, X, Y, v) => { const open = toColour(v, f.blackDone) && (X - b.x) / b.w + (Y - b.y) / b.h + (noise(i) - .5) * .25 > [1.4, 1.45, 1.5, 1.6, 1.8, 3][k]; cell(ctx, g.shape, X, Y, b.p, open ? "#fff" : css(v)); if (open) coded(ctx, v, X, Y, b.p, "#8b8b94"); });
       ctx.restore();
     }
   },
-  // No black: the picture's own background colour fills the page.
+  // The top of the picture, edge to edge, rising from a black page.
   bright(f, input) {
-    const { ctx, u, W, H } = f, cols = 44, p = W / cols, back = brightColour(input), gap = `rgb(${shade(back, -.23).join()})`;
-    softWall(f, gap, (_, r, i) => `rgb(${shade(back, (noise(i) - .5) * .13 - ease(14, 0, r) * .1).join()})`);
-    const dark = isDark(back), n = numbered(input.title), y = n ? keyholeTitle(f, n, kicker(f, input, f.y0, dark ? "#fff" : "#000", "BLACK PAGES  •  " + shapeLine(input)), "#000", colour("Yellow")) - .3 * u : heading(f, input, f.y0, 1.5, ["#fff", dark ? colour("Yellow") : "#000"]), top = y + .35 * u, h = H - top - (n ? 0 : input.author ? .5 : .25) * u, g = mosaic(focus(input.pictures[0], h / W, n ? .92 : 1, .03), "square", cols, h / W), bg = background(g);
+    const { ctx, u, W, H } = f, g = input.four[0], p = W / g.cols, yellow = colour("Yellow"), n = numbered(input.title);
+    softWall(f, "#000", (_, r, i) => `rgb(${shade(0, (noise(i) - .5) * .13 - ease(14, 0, r) * .1).join()})`);
+    const top = (n ? keyholeTitle(f, n, kicker(f, input, f.y0, "#fff", "BLACK PAGES  •  " + shapeLine(input)), "#000", "#000", yellow) - .1 * u : heading(f, input, f.y0, 1.5, ["#fff", yellow])) + .15 * u;
+    // Empty black rows above the subject are left out.
+    const y0 = top - Math.max(0, Math.floor(g.cells.findIndex(v => v !== 0) / g.cols)) * p, h = H - top;
     // An older title's badge takes whichever bottom corner the subject leaves emptier.
     const by = f.y1 - (input.author ? 1.3 : 1) * u; let lean = 0;
-    place(g, 0, H - (n ? 0 : input.author ? .5 : .25) * u - gridSpan(g).h * p, p, (i, x, Y, v) => { if (bg.cells.has(i)) return; ctx.fillStyle = gap; ctx.fillRect(x - p / 2, Y - p / 2, p + 1, p + 1); const d = p * .92; ctx.fillStyle = css(v); ctx.beginPath(); ctx.roundRect(x - d / 2, Y - d / 2, d, d, d * .16); ctx.fill(); if (Y > by - u) lean += Math.abs(x - f.x1 + .95 * u) < u ? 1 : Math.abs(x - f.x0 - .95 * u) < u ? -1 : 0; });
+    place(g, 0, y0, p, (_, x, Y, v) => { if (!v || Y > H + p) return; ctx.fillStyle = "#000"; ctx.fillRect(x - p / 2, Y - p / 2, p + 1, p + 1); cell(ctx, "square", x, Y, p, css(v)); if (Y > by - u) lean += Math.abs(x - f.x1 + .95 * u) < u ? 1 : Math.abs(x - f.x0 - .95 * u) < u ? -1 : 0; });
     if (n && input.props?.glass) {
-      const y0 = H - gridSpan(g).h * p, y = top + h * (input.author ? .5 : .66), right = f.x1 - 1.1 * u; let x = right;
+      const y = top + h * (input.author ? .5 : .66), right = f.x1 - 1.1 * u; let x = right;
       // Over ready-printed black the glass would be empty: it moves left until most of the cells under it have a code.
-      const filled = (X: number) => { const c = Math.floor((X - .3 * u) / p), r = Math.floor((y - y0) / p) - 1; let k = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) k += +toColour(g.cells[Math.min(g.rows - 1, Math.max(0, r + b)) * cols + c + a], input.blackDone); return k; };
+      const filled = (X: number) => { const c = Math.floor((X - .3 * u) / p), r = Math.floor((y - y0) / p) - 1; let k = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) k += +toColour(g.cells[Math.min(g.rows - 1, Math.max(0, r + b)) * g.cols + c + a], input.blackDone); return k; };
       while (x > f.cx && filled(x) < 20) x -= p;
       lens(f, input.props.glass, g, 0, y0, p, filled(x) < 20 ? right : x, y, 2);
     }
@@ -376,13 +366,13 @@ export function paintColorBack(ctx: Ctx, input: CoverInput, [tw, th]: readonly [
   y = ribbon(f, "A PICTURE", y + .25 * u, .72, "#000", colour("Yellow")) + .4 * u;
   y = wrapped(ctx, "Match each code to its color, fill the cells and watch the picture appear. No drawing skills needed, just your pencils and a little curiosity.", f.cx, y, .2 * u, w * .9, {});
 
-  // Three pictures, half coloured
-  const palette = f.y1 - 3.75 * u, gap = .2 * u, wide = (w - gap * 2) / 3, room = palette - y, tall = Math.min(wide * 4 / 3, room - .3 * u), top = y + (room - tall) / 2 - .06 * u, rest = input.pictures.length > 1 ? input.pictures.slice(1) : input.pictures;
+  // Three pictures, all but a corner coloured
+  const palette = f.y1 - 3.75 * u, gap = .2 * u, wide = (w - gap * 2) / 3, room = palette - y, tall = Math.min(wide * 4 / 3, room - .3 * u), top = y + (room - tall) / 2 - .06 * u;
   for (let k = 0; k < 3; k++) {
-    const shape = input.shapes[k % input.shapes.length] ?? "square", g = mosaic(rest[k % rest.length], shape, shape === "diamond" ? 21 : 29, tall / wide), s = gridSpan(g), p = Math.min(wide / s.w, tall / s.h), x0 = f.x0 + k * (wide + gap) + (wide - s.w * p) / 2, y0 = top + (tall - s.h * p) / 2;
-    ctx.fillStyle = "#000"; ctx.fillRect(x0, y0, s.w * p, s.h * p);
-    place(g, x0, y0, p, (_, x, q, v) => { const open = toColour(v, f.blackDone) && (x - x0) / (s.w * p) + 1 - (q - y0) / (s.h * p) < 1; cell(ctx, shape, x, q, p, open ? "#fff" : css(v)); if (open) coded(ctx, v, x, q, p * 1.1, "#77777f"); });
-    if (!k && input.props?.glass) lens(f, input.props.glass, g, x0, y0, p, x0 + s.w * p * .4, y0 + s.h * p * .72, 1.35, true);
+    const g = input.backs[k % input.backs.length], { p, x: x0, y: y0, w: gw, h: gh } = fit(g, f.x0 + k * (wide + gap), top, wide, tall);
+    ctx.fillStyle = "#000"; ctx.fillRect(x0, y0, gw, gh);
+    place(g, x0, y0, p, (_, x, q, v) => { const open = toColour(v, f.blackDone) && (x - x0) / gw + 1 - (q - y0) / gh < .62; cell(ctx, g.shape, x, q, p, open ? "#fff" : css(v)); if (open) coded(ctx, v, x, q, p * 1.1, "#77777f"); });
+    if (!k && input.props?.glass) lens(f, input.props.glass, g, x0, y0, p, x0 + gw * .4, y0 + gh * .72, 1.35, true);
   }
 
   // The palette, names beside the colours (two words on two lines). It ends well above the barcode.

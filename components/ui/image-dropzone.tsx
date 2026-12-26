@@ -39,7 +39,7 @@ export function ImageDropzone({ id, image, label, replaceLabel, disabled, onFile
       ) : image ? <Image src={image} alt="" width={160} height={160} className={cn("object-contain", compact ? "h-12 w-12 shrink-0" : "h-28 w-28")} unoptimized /> : <Icon size={28} className={cn("shrink-0 text-primary", !compact && "my-4")} />}
       <span className={cn("grid gap-1", !compact && "justify-items-center")}>
         {/* One icon per box: the big picture icon until a file is chosen, then the upload icon beside "Replace". */}
-        <span className="inline-flex items-center justify-center gap-2 text-base font-medium">{image ? <Upload size={15} /> : null}{image ? replaceLabel : label}</span>
+        <span className={cn("inline-flex items-center gap-2 text-base font-medium", !compact && "justify-center")}>{image ? <Upload size={15} /> : null}{image ? replaceLabel : label}</span>
         {hint ? <span className="text-base text-muted-foreground">{hint}</span> : null}
       </span>
       <input id={id} type="file" accept={accept} multiple={Boolean(onFiles)} className="sr-only" disabled={disabled} onChange={e => { take(e.target.files); e.target.value = ""; }} />

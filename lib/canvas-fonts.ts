@@ -10,7 +10,7 @@ export function loadCanvasFonts(): Promise<void> {
     // The wordmark face, for infographic and video headings (same family name as the site CSS).
     new FontFace("Cormorant Garamond", "url(/fonts/CormorantGaramond-Medium.ttf)", { weight: "500" }).load().then(face => { document.fonts.add(face); }),
     // Fable & Row's look (brand.ts FABLE_THEME). One face per family answers every weight asked for.
-    ...[["Source Serif Display", "SourceSerif4Display-Semibold", "100 900"], ["Lato", "Lato-Regular", "100 500"], ["Lato", "Lato-Bold", "600 900"]].map(([family, file, weight]) =>
+    ...[["Inter Tight Heading", "InterTight-Bold", "100 900"], ["Inter Tight", "InterTight-Medium", "100 500"], ["Inter Tight", "InterTight-Bold", "600 900"]].map(([family, file, weight]) =>
       new FontFace(family, `url(/fonts/${file}.ttf)`, { weight }).load().then(face => { document.fonts.add(face); })),
   ]).then(() => undefined, () => { loading = null; });
   return loading;

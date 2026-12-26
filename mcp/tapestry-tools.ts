@@ -9,7 +9,7 @@ import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { applyTapestryOps, artworkColours, blankTapestry, convertToTapestry, getPreset, presetConv, presetConvert, presetGauge, TAPESTRY_PRESETS, drawTapestry, MAX_COLOURS, MAX_STITCHES, parseTapestry, tapestryFilename, tapestryStats, textGrid, writtenRows, YARNS, yarnPreset, LETTERS, FRAME_STYLES, type FrameStyle, type TapestryOp, type TapestryPattern } from "../lib/tapestry.ts";
 import { tapestryFiles } from "../lib/tapestry-files.ts";
 import { tapestryPdf } from "../lib/tapestry-pdf.ts";
-import { renderTapestryHero, renderTapestryListing, tapestryCleanPreview, tapestryListingName, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME, TAPESTRY_LISTING, TAPESTRY_MADE_BY_ME } from "../lib/tapestry-listing.ts";
+import { renderTapestryHero, renderTapestryListing, tapestryCleanPreview, tapestryListingName, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME, TAPESTRY_HERO_TALL_NAME, HERO_TALL, TAPESTRY_LISTING, TAPESTRY_MADE_BY_ME } from "../lib/tapestry-listing.ts";
 import { brand, DEFAULT_BRAND } from "../lib/brand.ts";
 import { productSlug } from "../lib/craft-pdf.ts";
 import { chartPng, datedFolder, gatherFiles, home, packageList, put, zipBytes } from "./craft-common.ts";
@@ -221,7 +221,8 @@ export function registerTapestryTools<R>({ tool, ok, thumb, readSource, pixelsFr
   const folderFor = (f?: string) => datedFolder("tapestry", f);
   const heroJpgs = async (photo: string, shop?: string) => {
     const img = await loadImage(await readSource(home(photo))) as unknown as CanvasImageSource & { width: number; height: number }, blank = blankTapestry(1, 1);
-    return { cover: await (renderTapestryHero(blank, img, 2000, false, brand({ shopName: shop }).name) as unknown as Canvas).encode("jpeg", 92), square: await (renderTapestryHero(blank, img, 2000, true, brand({ shopName: shop }).name) as unknown as Canvas).encode("jpeg", 92) };
+    const jpg = (square: boolean, ratio?: number) => (renderTapestryHero(blank, img, 2000, square, brand({ shopName: shop }).name, undefined, ratio) as unknown as Canvas).encode("jpeg", 92);
+    return { cover: await jpg(false), square: await jpg(true), tall: await jpg(false, HERO_TALL) };
   };
   const shopArg = z.string().max(60).optional().describe("Shop whose look the hero uses (default: the account's branding, else SoraStitch).");
   const slugOf = (name: string) => productSlug(name, "tapestry-crochet");
@@ -233,7 +234,7 @@ export function registerTapestryTools<R>({ tool, ok, thumb, readSource, pixelsFr
     return ok({ preview: await put(folderFor(a.folder), `${slugOf(p.title)}-preview.png`, png), title: p.title }, [await thumb(png)]);
   });
 
-  tool("create_tapestry_hero", `Make the hero mockup from a photo (the user's photo made from the clean preview): ${TAPESTRY_HERO_NAME}.jpg (4:5 cover with heading and INSTANT PDF badge) and ${TAPESTRY_HERO_SQUARE_NAME}.jpg (1:1, photo with the INSTANT PDF badge, no heading), as the app's Hero buttons. Saved in <folder>/<slug>-hero/.`, {
+  tool("create_tapestry_hero", `Make the hero mockup from a photo (the user's photo made from the clean preview): ${TAPESTRY_HERO_NAME}.jpg (4:5 cover with heading and INSTANT PDF badge), ${TAPESTRY_HERO_SQUARE_NAME}.jpg (1:1, photo with the INSTANT PDF badge, no heading) and ${TAPESTRY_HERO_TALL_NAME}.jpg (the cover at 3:4), as the app's Hero buttons. Saved in <folder>/<slug>-hero/.`, {
     photo: z.string().describe("Photo path, URL or data URL."),
     name: z.string().max(120).describe("Pattern name (or pass file)").optional(),
     file: z.string().optional().describe(".tapestry.json: its title names the files."),
@@ -241,10 +242,10 @@ export function registerTapestryTools<R>({ tool, ok, thumb, readSource, pixelsFr
     folder: folderArg,
   }, async a => {
     const name = a.name ?? (a.file ? (await load(a.file)).title : path.parse(a.photo).name), dir = path.join(folderFor(a.folder), `${slugOf(name)}-hero`), h = await heroJpgs(a.photo, a.shop);
-    return ok({ cover: await put(dir, `${TAPESTRY_HERO_NAME}.jpg`, h.cover), square: await put(dir, `${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square) }, [await thumb(h.cover), await thumb(h.square)]);
+    return ok({ cover: await put(dir, `${TAPESTRY_HERO_NAME}.jpg`, h.cover), square: await put(dir, `${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square), tall: await put(dir, `${TAPESTRY_HERO_TALL_NAME}.jpg`, h.tall) }, [await thumb(h.cover), await thumb(h.square), await thumb(h.tall)]);
   });
 
-  tool("package_tapestry", "Combine each pattern's files into ONE zip per pattern (separately for every pattern): every file the user supplies (files, folders keep their name, zips are unpacked) plus the hero mockup (4:5 + 1:1, rendered from the hero photo). Everything sits in the zip's main folder; only the *-order-download folder (buyer files) is kept as a folder (a *-listing folder's files move to the main folder). Writes <folder>/<slug>-tapestry-pattern.zip per pattern.", {
+  tool("package_tapestry", "Combine each pattern's files into ONE zip per pattern (separately for every pattern): every file the user supplies (files, folders keep their name, zips are unpacked) plus the hero mockup (4:5 + 1:1 + 3:4, rendered from the hero photo). Everything sits in the zip's main folder; only the *-order-download folder (buyer files) is kept as a folder (a *-listing folder's files move to the main folder). Writes <folder>/<slug>-tapestry-pattern.zip per pattern.", {
     patterns: z.array(z.object({
       name: z.string().min(1).max(120).describe("Pattern name: names the zip."),
       files: z.array(z.string()).min(1).describe("The user's files for this pattern: file, folder or zip paths."),
@@ -259,7 +260,7 @@ export function registerTapestryTools<R>({ tool, ok, thumb, readSource, pixelsFr
       const slug = slugOf(pt.name);
       if (pt.hero) {
         const h = await heroJpgs(pt.hero, a.shop);
-        entries.set(`${TAPESTRY_HERO_NAME}.jpg`, h.cover); entries.set(`${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square);
+        entries.set(`${TAPESTRY_HERO_NAME}.jpg`, h.cover); entries.set(`${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square); entries.set(`${TAPESTRY_HERO_TALL_NAME}.jpg`, h.tall);
       }
       const list = packageList(entries);
       results.push({ name: pt.name, zip: await put(folderFor(a.folder), `${slug}-tapestry-pattern.zip`, await zipBytes(list)), files: list.map(e => e.name) });

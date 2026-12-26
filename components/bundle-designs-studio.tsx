@@ -18,11 +18,10 @@ import { MAX_SET, MIN_SET, PENDING_SET_KEY, setDesignScene, type BundleSetPlan }
 import { loadCustomStyles } from "@/lib/custom-styles";
 import { DESIGN_DIRECTIONS, isCustomStyleId, type CustomStyle, type StyleId } from "@/lib/design-inspiration";
 import { DETAIL_LEVELS, SURPRISE, SEASONS } from "@/lib/idea-catalog";
-import { downloadBlob } from "@/lib/image";
+import { downloadBlob, downloadFolder } from "@/lib/image";
 import { imageSettings } from "@/lib/image-model";
 import { safeFilename } from "@/lib/pattern";
 import { runPool } from "@/lib/run-pool";
-import { zipFiles } from "@/lib/zip";
 import { jsonBody, resultBlob } from "@/lib/api-client";
 
 // Bundle designs: plan a matching set of mini designs for one seasonal bundle, then draw each as a PNG through the
@@ -170,7 +169,7 @@ export function BundleDesignsStudio() {
     try {
       sessionStorage.removeItem("sorastitch-pending-artwork");
       sessionStorage.setItem("sorastitch-pending-listing", JSON.stringify(done.map(i => ({ url: i.url, title: i.title, width, colors, browserId: i.browserId, mini: true }))));
-      router.push("/studio");
+      router.push("/studio?tab=bundle");
     } catch { setError("Browser storage is unavailable. Download the PNGs and upload them in the pattern editor."); }
   }
   function sendToBundles() {
@@ -182,7 +181,7 @@ export function BundleDesignsStudio() {
   async function downloadAll() {
     const folder = safeFilename(name || "mini-bundle");
     const files = await Promise.all(done.map(async (i, n) => ({ name: `${folder}/${String(n + 1).padStart(2, "0")}-${safeFilename(i.title)}.png`, data: new Uint8Array(await (await fetch(i.url!)).arrayBuffer()) })));
-    downloadBlob(zipFiles(files), `${folder}-designs.zip`);
+    await downloadFolder(files, `${folder}-designs`);
   }
 
   const pending = items.filter(i => i.status === "idle" || i.status === "error");

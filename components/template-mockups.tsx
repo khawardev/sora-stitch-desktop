@@ -12,12 +12,11 @@ import { ImageDropzone } from "@/components/ui/image-dropzone";
 import { Input } from "@/components/ui/input";
 import { NativeSelect as Select } from "@/components/ui/native-select";
 import { Tabs } from "@/components/ui/segmented";
-import { downloadBlob, jpegDataUrl, readFile } from "@/lib/image";
+import { downloadBlob, downloadFolder, jpegDataUrl, readFile } from "@/lib/image";
 import { safeFilename } from "@/lib/pattern";
 import { previewPng } from "@/lib/render";
 import { cropFor, cropProblems, DEFAULT_PADDING, deriveCrop, EDITOR_RATIOS, outputSize, renderTemplateMockup, safeZoneWarnings, type Box, type MockupTemplate, type Overlay, type TemplateKind, type TemplateRatio } from "@/lib/template-mockup";
 import type { Pattern } from "@/lib/types";
-import { zipFiles } from "@/lib/zip";
 import { jsonBody } from "@/lib/api-client";
 
 // Custom mockup templates: upload a blank hoop/frame/flat-lay background once, mark the subject no crop may cut, the
@@ -313,10 +312,10 @@ export function TemplateMockupPanel({ designs, disabled, templates, reload, kind
     catch (e) { onError(e instanceof Error ? e.message : "The crop could not be saved."); }
   }
   const name = (o: Output) => `${safeFilename(o.design.title)}-${o.template.id}-${o.ratio.replace(":", "x")}.jpg`;
-  // One folder per design inside one zip.
+  // One folder per design inside one download.
   async function downloadAll() {
     const files = await Promise.all(outputs.map(async (o, i) => ({ name: `${String(i + 1).padStart(2, "0")}-${safeFilename(o.design.title)}/${name(o)}`, data: new Uint8Array(await o.blob.arrayBuffer()) })));
-    downloadBlob(zipFiles(files), `template-mockups-${ratio.replace(":", "x")}.zip`);
+    await downloadFolder(files, `template-mockups-${ratio.replace(":", "x")}`);
   }
   if (list && !list.length) return <p className="text-sm font-normal text-muted-foreground">Template mockups: no templates yet. Upload one on the <a className="underline" href={kind === "embroidery" ? "/embroidery" : "/templates?tab=mockups"}>{kind === "embroidery" ? "Embroidery mockups" : "Listing photos"}</a> page.</p>;
   return (
@@ -350,7 +349,7 @@ export function TemplateMockupPanel({ designs, disabled, templates, reload, kind
             </figure>
           ))}
         </div>
-        <Button fullWidth onClick={() => void downloadAll()}><Download />Download all ({outputs.length}, zip)</Button>
+        <Button fullWidth onClick={() => void downloadAll()}><Download />Download all ({outputs.length})</Button>
       </> : null}
     </div>
   );

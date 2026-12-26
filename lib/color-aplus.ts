@@ -1,12 +1,11 @@
 import { COLORS, gridSpan, SHAPES, toColour, type ColorGrid, type Shape } from "./color-mosaic";
-import { background, BIG, cell, coded, colour, css, fitSize, isDark, LENS, line, noise, place, PLURAL, prop, ribbon, shade, softWall, type Ctx, type Face, type Props } from "./color-cover";
+import { BIG, cell, coded, colour, css, fitSize, LENS, line, place, PLURAL, prop, ribbon, type Ctx, type Face, type Props } from "./color-cover";
 import { standingCover } from "./kdp-aplus";
 
-// Amazon A+ images for the colour mystery book, from its own pictures and cover, in the cover's lettering and squares.
+// Amazon A+ images for the colour mystery book, from its own pictures and cover, in the cover's lettering on plain black.
 // 1940 × 1200 is twice the 970 × 600 module. Shoppers see them at a phone's width, so lettering stays large. Amazon takes up to five per listing.
 type Img = CanvasImageSource & { width: number; height: number };
-// `back`: the front cover's background colour (brightColour).
-export type ColorAplusBook = { grids: ColorGrid[]; cover: Img; back: number; props: Props; blackDone?: boolean };
+export type ColorAplusBook = { grids: ColorGrid[]; cover: Img; props: Props; blackDone?: boolean };
 export type AplusImage = { name: string; alt: string; canvas: HTMLCanvasElement };
 const W = 1940, H = 1200, U = 150, CAP = .72;
 
@@ -18,10 +17,6 @@ function sheet(paint: (f: Face) => void) {
   const ctx = c.getContext("2d")!; ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
   paint({ ctx, u: U, W, H, x0: 90, x1: W - 90, y0: 80, y1: H - 80, cx: W / 2 });
   return c;
-}
-// The cover's wall of squares in a picture's own background colour.
-function wall(f: Face, g: ColorGrid | number) {
-  const v = typeof g === "number" ? g : background(g).colour; softWall(f, `rgb(${shade(v, -.23).join()})`, (_, r, i) => `rgb(${shade(v, (noise(i) - .5) * .13 - r * .008).join()})`);
 }
 const headline = (f: Face, s: string, cx: number, y: number, size: number, width: number, fill = "#fff") => { const z = Math.min(size, fitSize(f.ctx, s, width, BIG)); line(f.ctx, s, cx, y + z * CAP, z, width * 1.01, { ...BIG, fill }); return y + z * CAP; };
 
@@ -51,19 +46,17 @@ function arrow(ctx: Ctx, shape: Shape, cx: number, cy: number, p: number, fill: 
 }
 const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? "" : "S"}`;
 
-export function colorAplus({ grids, cover, back, props, blackDone }: ColorAplusBook): AplusImage[] {
+export function colorAplus({ grids, cover, props, blackDone }: ColorAplusBook): AplusImage[] {
   const out: AplusImage[] = [], n = grids.length, yellow = colour("Yellow"), add = (name: string, alt: string, paint: (f: Face) => void) => out.push({ name, alt, canvas: sheet(paint) });
   const shapes = SHAPES.filter(s => grids.some(g => g.shape === s));
 
-  // A wall that contrasts with the picture on it: another background colour from the book, a different one for each `k`.
-  const walls = [...new Map(grids.map(g => [background(g).colour, g])).values()], other = (g: ColorGrid, k: number) => { const free = walls.filter(x => background(x).colour !== background(g).colour); return free[k % free.length] ?? g; }, ink = (g: ColorGrid) => isDark(background(g).colour) ? "#fff" : "#000";
   const label = (f: Face, shape: Shape, s: string, cx: number, y: number, w: number, h: number, size = h * .58) => { const { ctx } = f; ctx.fillStyle = "#000"; ctx.beginPath(); ctx.roundRect(cx - w / 2, y, w, h, h * .2); ctx.fill(); cell(ctx, shape, cx - w / 2 + h * .52, y + h / 2, h * (shape === "diamond" ? .74 : .62), yellow); headlineLeft(ctx, s, cx - w / 2 + h * .98, y + h / 2, size, w - h * 1.2); };
 
   // 1. The book, with what it is in three lines.
   add("cover", `Front cover of the book: ${n} hidden pictures on black pages, colored by number`, f => {
-    const { ctx } = f; wall(f, back); standingCover(ctx, cover, 480, 600, 1010, -.04);
-    const x = 1390; headline(f, "EVERY PAGE HIDES", x, 185, 200, 900, isDark(back) ? "#fff" : "#000");
-    const onYellow = ["Yellow", "Golden Yellow"].includes(COLORS[Math.max(0, back)].name), y = ribbon({ ...f, cx: x, x0: x - 470, x1: x + 470 }, "A PICTURE", 330, 1.05, onYellow ? yellow : "#000", onYellow ? "#000" : yellow);
+    const { ctx } = f; standingCover(ctx, cover, 480, 600, 1010, -.04);
+    const x = 1390; headline(f, "EVERY PAGE HIDES", x, 185, 200, 900);
+    const y = ribbon({ ...f, cx: x, x0: x - 470, x1: x + 470 }, "A PICTURE", 330, 1.05, "#000", yellow);
     [plural(n, "HIDDEN PICTURE"), "BLACK PAGES", `${COLORS.length} COLORS`].forEach((s, i) => {
       label(f, SHAPES[i], s, x, y + 75 + i * 165, 880, 135);
     });
@@ -71,7 +64,7 @@ export function colorAplus({ grids, cover, back, props, blackDone }: ColorAplusB
 
   // 2. One picture, three stages.
   add("steps", "Three stages of one page: match each code to its color, color the cells, reveal the picture", f => {
-    const { ctx } = f, g = grids[Math.min(1, n - 1)]; wall(f, other(g, 2));
+    const { ctx } = f, g = grids[Math.min(1, n - 1)];
     ["MATCH", "COLOR", "REVEAL"].forEach((s, i) => {
       const cx = 340 + i * 630, w = 540, pg = page(ctx, g, cx, 505, w, 0, (x, y) => i === 0 || i === 1 && x + (1 - y) < 1, blackDone);
       if (!i) glassOver(f, props.glass, pg, cx - 10, 420, 540, 74);
@@ -83,7 +76,7 @@ export function colorAplus({ grids, cover, back, props, blackDone }: ColorAplusB
 
   // 3. All the cell shapes, each on a different picture, half colored.
   if (shapes.length > 1) add("shapes", `Half-colored pages with ${shapes.map(s => PLURAL[s].toLowerCase()).join(", ")}, one hidden picture each`, f => {
-    const back = other(grids[0], 1), w = Math.min(430, 1780 / shapes.length - 25), step = w + 35; wall(f, back); headline(f, `${["TWO", "THREE", "FOUR"][shapes.length - 2]} KINDS OF CELLS`, f.cx, 80, 150, 1700, ink(back));
+    const w = Math.min(430, 1780 / shapes.length - 25), step = w + 35; headline(f, `${["TWO", "THREE", "FOUR"][shapes.length - 2]} KINDS OF CELLS`, f.cx, 80, 150, 1700);
     shapes.forEach((shape, i) => {
       const cx = f.cx + (i - (shapes.length - 1) / 2) * step, all = grids.filter(g => g.shape === shape);
       page(f.ctx, all[all.length - 1], cx, 605, w, 0, (x, y) => x + (1 - y) < .85, blackDone); label(f, shape, PLURAL[shape], cx, 950, w, 130, 55);

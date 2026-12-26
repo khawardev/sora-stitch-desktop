@@ -364,7 +364,7 @@ export function IdeasStudio() {
   function openListing(urls:string[]=picked){
     const chosen=urls.map(url=>artworks.find(a=>a.url===url)).filter((a):a is Artwork=>!!a&&(!a.url.startsWith("blob:")||!!a.browserId));
     if(!chosen.length)return;
-    try { sessionStorage.removeItem("sorastitch-pending-artwork");sessionStorage.setItem("sorastitch-pending-listing", JSON.stringify(chosen)); router.push("/studio"); }
+    try { sessionStorage.removeItem("sorastitch-pending-artwork");sessionStorage.setItem("sorastitch-pending-listing", JSON.stringify(chosen)); router.push("/studio?tab=bundle"); }
     catch { setError("Browser storage is unavailable. Download the PNGs and upload them in the pattern editor."); }
   }
   async function generateArtwork(){

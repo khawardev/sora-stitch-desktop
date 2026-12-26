@@ -8,7 +8,7 @@ import {fabricDimensions,frameFit,planChart,printSafe,sheetSize,validatePdfSetti
 import {MANROPE_REGULAR, MANROPE_BOLD} from "./fonts-manrope";
 import {CORMORANT_MEDIUM} from "./fonts-cormorant";
 import {brand,brandLabel,copyrightLine,rgbOf,themeFor} from "./brand";
-import {FABLE_SERIF,LATO_BOLD,LATO_REGULAR} from "./fonts-fable";
+import {INTER_TIGHT_BOLD,INTER_TIGHT_MEDIUM} from "./fonts-fable";
 
 const plain=(s:string)=>s.normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/•/g,"-").replace(/[^\x20-\x7e\n©×–½]/g,"");
 
@@ -37,6 +37,9 @@ export function chartLayout(t:Pick<ChartTile,"cols"|"rows">,pageWidth:number,pag
   return {size,w,h,x0:(pageWidth-w)/2,y0:33.5};
 }
 
+// Pages in a design's PDF without drawing its charts: cover and floss pages, one per chart section, the map, the full chart.
+export const pdfPageCount=(p:Pattern)=>createPatternPdf(p,undefined,{summary:true}).getNumberOfPages()+planChart(p.width,p.height,validatePdfSettings(p.pdfSettings)).tiles.length+2;
+
 // A listing can hold several designs: each one gets its full section (cover, floss palette, charts, map and complete
 // chart) one after another in the same PDF. `summary` stops each section after its floss palette, for SEO analysis.
 export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{summary=false,title:listingTitle}:{summary?:boolean;title?:string}={}):jsPDF {
@@ -58,17 +61,17 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
   function newPage(orientation:"portrait"|"landscape"="portrait"){doc.addPage(settings.paperSize,orientation);placeSafeArea();}
   placeSafeArea();
 
-  // The shop's look (brand.ts). Fable & Row's faces (Lato, Source Serif 4 Display) fill the same two family slots, so every
+  // The shop's look (brand.ts). Fable & Row's Inter Tight fills the same two family slots, so every
   // text call below stays as it is: "Manrope" = the shop's sans, "Cormorant" = its serif.
   const look=themeFor(shop.name),fable=look.id==="fable";
-  doc.addFileToVFS("Manrope-Regular.ttf", fable?LATO_REGULAR:MANROPE_REGULAR);
+  doc.addFileToVFS("Manrope-Regular.ttf", fable?INTER_TIGHT_MEDIUM:MANROPE_REGULAR);
   doc.addFont("Manrope-Regular.ttf", "Manrope", "normal");
-  doc.addFileToVFS("Manrope-Bold.ttf", fable?LATO_BOLD:MANROPE_BOLD);
+  doc.addFileToVFS("Manrope-Bold.ttf", fable?INTER_TIGHT_BOLD:MANROPE_BOLD);
   doc.addFont("Manrope-Bold.ttf", "Manrope", "bold");
   // The wordmark's face, for design titles, so the title reads as part of the shop's wordmark.
-  doc.addFileToVFS("Cormorant-Medium.ttf", fable?FABLE_SERIF:CORMORANT_MEDIUM);
+  doc.addFileToVFS("Cormorant-Medium.ttf", fable?INTER_TIGHT_BOLD:CORMORANT_MEDIUM);
   doc.addFont("Cormorant-Medium.ttf", "Cormorant", "normal");
-  const GOLD=rgbOf(look.gold),STRIPE=rgbOf(look.stripe),BAR_INK=rgbOf(look.barInk);
+  const GOLD=rgbOf(look.gold),STRIPE=rgbOf(look.stripe),BAR_INK=rgbOf(fable?look.ink:look.barInk),SOFT=rgbOf(look.soft),wordmark=fable?look.wordmark??shop.name:brandLabel(shop.name);
 
   function text(s:string,x:number,y:number,size=10,align:"left"|"center"|"right"="left",bold=false,font="Manrope",rgb:[number,number,number]=rgbOf(look.ink)){
     (doc.internal as unknown as {write: (data: string) => void}).write(`% ${plain(s).replace(/[\r\n]+/g, " ")}`);
@@ -80,14 +83,23 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
   // The listing-infographic look: Cormorant titles, a light grey panel, white cards, black header bars, a gold row for
   // the project's own fabric. Chart pages stay white (printing, Pattern Keeper).
   const WHITE:[number,number,number]=[255,255,255];
-  function heading(s:string,y=16,size=15,x=pw/2){text(s,x,y,size*1.5,"center",false,"Cormorant");}
-  // Fable: cream page with a sage double rule, rounded warm cards and sage bars.
-  function panel(){
-    doc.setFillColor(...rgbOf(look.panel));doc.rect(6,6,pw-12,ph-12,"F");
-    if(fable){doc.setDrawColor(...rgbOf(look.bar));doc.setLineWidth(.5);doc.rect(6,6,pw-12,ph-12);doc.setLineWidth(.25);doc.rect(8,8,pw-16,ph-16);}
+  // Fable: a white page on the listing images' grid. Headings, notes and tables start at the left margin, the shop name
+  // sits top right, tables have thin rules and one mustard row.
+  function heading(s:string,y=16,size=15,x=pw/2){
+    if(!fable)return text(s,x,y,size*1.5,"center",false,"Cormorant");
+    text(s,left,y,size*1.5,"left",false,"Cormorant");text(wordmark,x*2-left,y,10,"right",true);
   }
-  function card(x:number,y:number,w:number,h:number){doc.setFillColor(...rgbOf(look.card));if(fable)doc.roundedRect(x,y,w,h,3,3,"F");else doc.rect(x,y,w,h,"F");}
-  function bar(x:number,y:number,w:number,h:number){doc.setFillColor(...rgbOf(look.bar));if(fable)doc.roundedRect(x,y,w,h,1.6,1.6,"F");else doc.rect(x,y,w,h,"F");}
+  function note(s:string,y:number,size:number,x=pw/2,bold=false){if(fable)text(s,left,y,size,"left",bold,"Manrope",bold?undefined:SOFT);else text(s,x,y,size,"center",bold);}
+  function rowBand(x:number,y:number,w:number,h:number,rgb:number[]){
+    doc.setFillColor(...rgb as [number,number,number]);doc.rect(x,y,w,h,"F");
+    if(fable){doc.setDrawColor(207,214,226);doc.setLineWidth(.2);doc.line(x,y+h,x+w,y+h);}
+  }
+  function panel(){
+    if(fable)return;
+    doc.setFillColor(...rgbOf(look.panel));doc.rect(6,6,pw-12,ph-12,"F");
+  }
+  function card(x:number,y:number,w:number,h:number){doc.setFillColor(...rgbOf(look.card));doc.rect(x,y,w,h,"F");}
+  function bar(x:number,y:number,w:number,h:number){doc.setFillColor(...rgbOf(look.bar));if(fable)doc.rect(x,y+h-.6,w,.4,"F");else doc.rect(x,y,w,h,"F");}
   function ink(rgb:number[],factor=1){
     const c=colour?rgb:[rgb[0]*.299+rgb[1]*.587+rgb[2]*.114];
     return (c.length===1?[c[0],c[0],c[0]]:c).map(v=>Math.round(Math.min(255,v*factor))) as [number,number,number];
@@ -148,23 +160,24 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
   // A small stitched wordmark with clear space around it, so the design below gets most of the page.
   // The brand above the card, on the panel, set like the infographics' shop name (tracked Cormorant capitals).
   panel();
-  // Fable: the name as written, in the accent colour, untracked.
-  const wordmark=fable?look.wordmark??shop.name:brandLabel(shop.name),track=fable?0:2.2;
-  let markSize=fable?22:26;
-  doc.setFont("Cormorant","normal");doc.setFontSize(markSize);doc.setTextColor(...(fable?rgbOf(look.accent):[29,29,27] as [number,number,number]));
+  const track=2.2;
+  let markSize=26;
+  if(!fable){
+  doc.setFont("Cormorant","normal");doc.setFontSize(markSize);doc.setTextColor(29,29,27);
   // jsPDF's centring ignores charSpace: centre by the tracked width. A long shop name shrinks to fit the page.
   const markWidth=()=>doc.getTextWidth(wordmark)+track*(wordmark.length-1);
   while(markWidth()>bodyWidth&&markSize>12)doc.setFontSize(--markSize);
   doc.text(wordmark,pw/2-markWidth()/2,22,{charSpace:track});
+  }
 
   // Cormorant sets smaller than Manrope at the same point size, so the title starts larger.
-  let titleSize=fable?20:24;
+  let titleSize=fable?34:24;
   doc.setFont("Cormorant","normal");
   doc.setFontSize(titleSize);
-  let titleLines:string[]=doc.splitTextToSize(title,bodyWidth*0.8);
+  let titleLines:string[]=doc.splitTextToSize(title,bodyWidth*(fable?.7:.8));
   while(titleLines.length>2&&titleSize>13){
     doc.setFontSize(--titleSize);
-    titleLines=doc.splitTextToSize(title,bodyWidth*0.8);
+    titleLines=doc.splitTextToSize(title,bodyWidth*(fable?.7:.8));
   }
   const over=settings.stitchingOver,rowsForSize=sizeRows(p.fabricCount,over);
   const tableTop=ph-69-(rowsForSize.length-SIZE_ROWS.length)*7;
@@ -172,40 +185,57 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
   const titleY=tableTop-36-(titleLines.length-1)*titleHeight;
   const cardTop=30,imageTop=cardTop+6;
   // Logo and stitched preview on one white card, the title below it on the panel.
+  if(!fable){
   card(left-2,cardTop,bodyWidth+4,titleY-titleSize*.27-6-cardTop);
   preview(left+4,imageTop,bodyWidth-8,titleY-imageTop-titleSize*.27-10);
   text(titleLines.join("\n"),pw/2,titleY,titleSize,"center",false,"Cormorant");
+  }
   // A requested canvas (e.g. 10 x 14 in) is the full layout, blank fabric included: sizes are the finished piece.
   const chartWidth=p.canvas?p.width:stats.width,chartHeight=p.canvas?p.height:stats.height;
   const fit=frameFit(chartWidth,chartHeight,p.fabricCount,over,hoopSpan(p),p.pdfSettings?.display).text;
-  text(designs.length>1?`Design ${index+1} of ${designs.length} - Cross Stitch Pattern`:"Cross Stitch Pattern",pw/2,tableTop-27,10.5,"center");
-  text(`${chartWidth} stitches wide x ${chartHeight} stitches high`,pw/2,tableTop-20,9.5,"center");
+  const kind=designs.length>1?`Design ${index+1} of ${designs.length} - Cross Stitch Pattern`:"Cross Stitch Pattern",size=`${chartWidth} stitches wide x ${chartHeight} stitches high`;
   // Fit line only when a hoop / frame was picked; a plain finished size (custom inches) gets none.
   const picked=!!p.pdfSettings?.display;
-  if(picked)text(fit,pw/2,tableTop-14.5,9.5,"center",true);
-  text(stats.total||!p.backstitch?.paths.length?`${stats.total.toLocaleString("en-US")} total stitches`:`${backstitchCount(p.backstitch).toLocaleString("en-US")} backstitches (backstitch only)`,pw/2,tableTop-(picked?8.5:14.5),9.5,"center");
+  const total=stats.total||!p.backstitch?.paths.length?`${stats.total.toLocaleString("en-US")} total stitches`:`${backstitchCount(p.backstitch).toLocaleString("en-US")} backstitches (backstitch only)`;
+  if(fable){
+    // Title top left, the design in the open space, then the facts in one row over the size table.
+    const lines=titleLines.length,below=26+(lines-1)*titleHeight+7,facts=[size,total,`${stats.usedColors} DMC colors`],factsY=tableTop-(picked?12:7);
+    text(titleLines.join("\n"),left,26,titleSize,"left",false,"Cormorant");text(wordmark,right,22,11,"right",true);
+    text(kind,left,below,11,"left",false,"Manrope",SOFT);
+    preview(left,below+7,bodyWidth,factsY-15-below-7);
+    doc.setFillColor(...rgbOf(look.ink));doc.rect(left,factsY-7,bodyWidth,.4,"F");
+    let x=left;doc.setFont("Manrope","bold");doc.setFontSize(9.5);
+    const widthsOf=facts.map(f=>doc.getTextWidth(plain(f))),space=Math.min(16,(bodyWidth-widthsOf.reduce((a,b)=>a+b,0))/Math.max(1,facts.length-1));
+    facts.forEach((f,i)=>{text(f,x,factsY-1,9.5,"left",true);x+=widthsOf[i]+space;});
+    if(picked)text(fit,left,factsY+4.5,9.5);
+  }else{
+    text(kind,pw/2,tableTop-27,10.5,"center");
+    text(size,pw/2,tableTop-20,9.5,"center");
+    if(picked)text(fit,pw/2,tableTop-14.5,9.5,"center",true);
+    text(total,pw/2,tableTop-(picked?8.5:14.5),9.5,"center");
+  }
 
   // Same two-decimal sizes as the editor (25 x 16.64), trailing zeros dropped: 10.5" x 14".
   const inch=(v:number)=>`${+v.toFixed(2)}"`;
-  const tableWidth=bodyWidth*.8,tableLeft=left+(bodyWidth-tableWidth)/2,widths=[tableWidth*.28,tableWidth*.34,tableWidth*.38];
+  const tableWidth=bodyWidth*(fable?1:.8),tableLeft=left+(bodyWidth-tableWidth)/2,widths=[tableWidth*.28,tableWidth*.34,tableWidth*.38];
   let y=tableTop+6,xx=tableLeft;
   bar(tableLeft,tableTop+1,tableWidth,8.6);
-  ["Fabric Count","Finished Size","Recommended Fabric"].forEach((v,i)=>{text(v,xx+widths[i]/2,y,9,"center",true,"Manrope",BAR_INK);xx+=widths[i];});
+  ["Fabric Count","Finished Size","Recommended Fabric"].forEach((v,i)=>{text(v,fable?xx+2:xx+widths[i]/2,y,9,fable?"left":"center",true,"Manrope",BAR_INK);xx+=widths[i];});
   y+=8;
   // The row for the project's own fabric count (and over) is bold. Each row states the "over" its sizes are computed with.
   for(const [row,[count,rowOver]] of rowsForSize.entries()){
     const own=count===p.fabricCount&&rowOver===over;
-    doc.setFillColor(...(own?GOLD:row%2?STRIPE:WHITE) as [number,number,number]);doc.rect(tableLeft,y-4.4,tableWidth,7,"F");
+    rowBand(tableLeft,y-4.4,tableWidth,7,own?GOLD:row%2?STRIPE:WHITE);
     const finished=fabricDimensions(chartWidth,chartHeight,count,rowOver,0),cut=fabricDimensions(chartWidth,chartHeight,count,rowOver,settings.marginInches);
     xx=tableLeft;
     [sizeRowLabel(count,rowOver),`${inch(finished.inchesWidth)} x ${inch(finished.inchesHeight)}`,`${inch(cut.cutWidth)} x ${inch(cut.cutHeight)}`].forEach((v,i)=>{
-      text(v,xx+widths[i]/2,y,8.5,"center",count===p.fabricCount&&rowOver===over);
+      text(v,fable?xx+2:xx+widths[i]/2,y+(fable?.2:0),8.5,fable?"left":"center",count===p.fabricCount&&rowOver===over);
       xx+=widths[i];
     });
     y+=7;
   }
   const margin=Number.isInteger(settings.marginInches)?String(settings.marginInches):settings.marginInches.toFixed(2).replace(/0$/,"");
-  text(`Recommended fabric includes a ${margin}" margin on all sides for framing.`,pw/2,y+2,7,"center");
+  note(`Recommended fabric includes a ${margin}" margin on all sides for framing.`,y+2,7);
 
   // Blends sharing a thread sit together (all the 841+… blends), then the single threads.
   const used=groupKeyEntries(p.palette.map((thread,index)=>({thread,index,count:stats.counts[index]})).filter(t=>t.count),
@@ -231,10 +261,10 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
     panel();
     heading("Floss palette",15.5,14.5);
     const skeins=flossCodes(p).length;
-    text((stats.total?`${stats.usedColors} colors${skeins!==stats.usedColors?` (${skeins} DMC threads)`:""} - ${stats.total.toLocaleString("en-US")} total stitches`:"Backstitch only")+(bs?` - ${bsCount.toLocaleString("en-US")} backstitches`:""),pw/2,22.5,9.5,"center");
-    const note=(stats.total?`Each chart square is one full cross stitch; blank squares remain unstitched. ${STRANDS_NOTE}`:"No cross stitches: the whole design is backstitch. Each line on the chart is one stitch, from hole to hole.")+(p.palette.some(t=>t.blend)?" A+B entries are blends: one strand of each thread in the needle.":"")+(p.palette.some(t=>t.half)?" Squares with a diagonal line are half stitches (bottom left to top right).":"")+(p.backstitch?.paths.length?` Solid lines are backstitch: DMC ${p.backstitch.thread.code} ${p.backstitch.thread.name}, ${p.backstitch.strands} ${p.backstitch.strands===1?"strand":"strands"} (${backstitchCount(p.backstitch)} stitches)${stats.total?", worked after the cross stitches":""}.`+(p.backstitch.paths.some(q=>q.some(v=>v%1))?" Line ends between grid lines go through the centre of an Aida square: pierce the square with the needle tip.":""):"");
+    note((stats.total?`${stats.usedColors} colors${skeins!==stats.usedColors?` (${skeins} DMC threads)`:""} - ${stats.total.toLocaleString("en-US")} total stitches`:"Backstitch only")+(bs?` - ${bsCount.toLocaleString("en-US")} backstitches`:""),22.5,9.5);
+    const howTo=(stats.total?`Each chart square is one full cross stitch; blank squares remain unstitched. ${STRANDS_NOTE}`:"No cross stitches: the whole design is backstitch. Each line on the chart is one stitch, from hole to hole.")+(p.palette.some(t=>t.blend)?" A+B entries are blends: one strand of each thread in the needle.":"")+(p.palette.some(t=>t.half)?" Squares with a diagonal line are half stitches (bottom left to top right).":"")+(p.backstitch?.paths.length?` Solid lines are backstitch: DMC ${p.backstitch.thread.code} ${p.backstitch.thread.name}, ${p.backstitch.strands} ${p.backstitch.strands===1?"strand":"strands"} (${backstitchCount(p.backstitch)} stitches)${stats.total?", worked after the cross stitches":""}.`+(p.backstitch.paths.some(q=>q.some(v=>v%1))?" Line ends between grid lines go through the centre of an Aida square: pierce the square with the needle tip.":""):"");
     doc.setFont("Manrope","normal");doc.setFontSize(8);
-    text((doc.splitTextToSize(plain(note),bodyWidth) as string[]).join("\n"),pw/2,27.5,8,"center");
+    note((doc.splitTextToSize(plain(howTo),bodyWidth) as string[]).join("\n"),27.5,8);
     const capacity=ph-75,chunk:typeof rows=[];
     let firstCount=0;
     for(let column=0;column<columns;column++){
@@ -259,7 +289,7 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
       yy+=9;
       for(const [ri,r] of group.entries()){
         if(yy+r.height>ph-17)throw new Error("Thread key pagination exceeded the page.");
-        doc.setFillColor(...(ri%2?STRIPE:WHITE) as [number,number,number]);doc.rect(x,yy-5,cw,r.height,"F");
+        rowBand(x,yy-5,cw,r.height,ri%2?STRIPE:WHITE);
         const rgb=ink(chartRgb(r.thread));
         if(r.index<0){doc.setDrawColor(...rgb);doc.setLineWidth(.8);doc.line(x+2,yy+2,x+9,yy-2);}
         else{
@@ -294,8 +324,8 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
   // Keep the list in one piece: if it does not fit under the palette, it starts on its own page.
   if(ph-17-top-headH<rowH*Math.ceil(skeinRows.length/sColumns)){newPage();panel();heading("Floss shopping list",17,14.5);top=24;}
   while(at<skeinRows.length){
-    text(`Estimated DMC skeins to buy: ${skeinRows.length} DMC colors, ${totalSkeins} skeins in total`,pw/2,top+5,9.5,"center",true);
-    text(`Estimate for ${over===1?`${p.fabricCount} ct`:`${p.fabricCount} ct (over ${over})`} with ${strandWords}: one skein covers about ${crossesPerSkein.toLocaleString("en-US")} full cross stitches. Buy an extra skein of the colors you use most.`,pw/2,top+10.5,7.5,"center");
+    note(`Estimated DMC skeins to buy: ${skeinRows.length} DMC colors, ${totalSkeins} skeins in total`,top+5,9.5,undefined,true);
+    note(`Estimate for ${over===1?`${p.fabricCount} ct`:`${p.fabricCount} ct (over ${over})`} with ${strandWords}: one skein covers about ${crossesPerSkein.toLocaleString("en-US")} full cross stitches. Buy an extra skein of the colors you use most.`,top+10.5,7.5);
     const perColumn=Math.max(1,Math.floor((ph-17-top-headH)/rowH)),chunk=skeinRows.slice(at,at+perColumn*sColumns),split=Math.ceil(chunk.length/sColumns);
     for(let col=0;col<sColumns;col++){
       const x=left+col*(sWidth+gap);
@@ -304,7 +334,7 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
       [["Thread",x+12,"left"],["Description",x+32,"left"],["Skeins",x+sWidth-2,"right"]].forEach(([v,px,al])=>text(v as string,px as number,yy,8,al as "left"|"right",true,"Manrope",BAR_INK));
       yy+=7;
       for(const [ri,r] of chunk.slice(col*split,(col+1)*split).entries()){
-        doc.setFillColor(...(ri%2?STRIPE:WHITE) as [number,number,number]);doc.rect(x,yy-4.4,sWidth,rowH,"F");
+        rowBand(x,yy-4.4,sWidth,rowH,ri%2?STRIPE:WHITE);
         if(r.thread){doc.setFillColor(...ink(r.thread.rgb));doc.rect(x+3,yy-3,5,5,"F");}
         text(`DMC ${r.code}`,x+12,yy+.6,8);
         doc.setFont("Manrope","normal");doc.setFontSize(8);
@@ -322,14 +352,14 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
   for(const tile of tiles){
     newPage();
     heading(colour?"Color & symbol chart":"Black-and-white symbol chart",15.5,14.5);
-    text("Blank squares remain unstitched.",pw/2,21,7.5,"center");
+    note("Blank squares remain unstitched.",21,7.5);
     drawChart(tile);
     chartPages.push(doc.getNumberOfPages());
   }
 
   newPage();
   heading("Pattern map",15.5,14.5);
-  text("Click a box to jump to that page (PDF only).",pw/2,21.5,8,"center");
+  note("Click a box to jump to that page (PDF only).",21.5,8);
   const {ox,oy,cell}=preview(left,30,bodyWidth,ph-48,true);
   centerArrows(ox,oy,p.width*cell,p.height*cell,.5,.5);
   const {dx,dy}=offsets[doc.getNumberOfPages()];
@@ -351,7 +381,7 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
   {
     const sheet=sheetSize(settings),{width:fw,height:fh}=p.width>p.height?printSafe(sheet.height,sheet.width):printSafe(sheet.width,sheet.height);
     heading(colour?"Complete chart":"Complete black-and-white chart",15.5,14.5,fw/2);
-    text("The whole design on one page with every square. Zoom in to read individual stitches.",fw/2,21,7.5,"center");
+    note("The whole design on one page with every square. Zoom in to read individual stitches.",21,7.5,fw/2);
     drawChart({sx:0,sy:0,cols:p.width,rows:p.height},{pageWidth:fw,pageHeight:fh});
   }
 

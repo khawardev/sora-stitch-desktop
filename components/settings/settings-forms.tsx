@@ -98,7 +98,7 @@ export function DownloadsForm() {
   useEffect(() => { void downloadsBridge()?.get().then(setFolder); }, []);
   if (folder === null) return null;
   return (
-    <Frame title="Downloads" footer={<span>Every zip, PDF, image and video from the app is saved here, in a new folder for each day.</span>}>
+    <Frame title="Downloads" footer={<span>Every folder, PDF, image and video from the app is saved here, in a new folder for each day.</span>}>
       <div className="flex flex-col gap-4">
         <Field id="downloads-folder" label="Save downloads to"><Input id="downloads-folder" value={folder} readOnly title={folder} /></Field>
         <Actions>

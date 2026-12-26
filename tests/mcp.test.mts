@@ -403,6 +403,81 @@ test("package_bundle zips a folder per design with both PDFs, templates, a rende
   assert.ok((await stat(out.zip)).size > 10000);
 });
 
+test("set_border and add_text: caption text goes inside the border, edits leave it alone, and it comes off again", async () => {
+  const read = async (f: string) => JSON.parse(await readFile(f, "utf8")) as Pattern;
+  const plain = await call("create_pattern", { image: "public/example-goose.png", title: "Framed", widthStitches: 60 }), before = await read(plain.file);
+  const framed = await call("set_border", { pattern: plain.file, style: "stamp-caption", width: 2, thread: "321" }), p1 = await read(framed.file);
+  assert.ok(p1.width > before.width && p1.height > before.height);
+  const text = await call("add_text", { pattern: framed.file, text: "Goose", font: "pacifico", height: 5, thread: "310", place: "bottom-center", border: framed.border });
+  assert.ok(text.textArea.y > before.height, "in the caption strip");
+  // The top-left tooth is border: painting over it changes nothing.
+  const locked = await call("paint_pattern", { pattern: text.file, border: framed.border, edits: [{ op: "rect", thread: "310", area: { x: 1, y: 1, w: p1.width, h: 3 } }] });
+  assert.equal(locked.changedStitches, 0);
+  const off = await read((await call("set_border", { pattern: text.file, style: "none", border: framed.border })).file);
+  const codes = (p: Pattern) => p.cells.map(c => p.palette[c]?.code ?? null);
+  assert.equal(off.width, p1.width - 8);
+  assert.equal(codes(off).filter(Boolean).length, codes(before).filter(Boolean).length);
+  const fail = await client.callTool({ name: "add_text", arguments: { pattern: plain.file, text: "Far too long for this chart", height: 14 } }) as { isError?: boolean };
+  assert.ok(fail.isError);
+});
+
+test("add_text draws each editor font differently", async () => {
+  const { file } = await call("create_pattern", { image: "public/example-goose.png", title: "Fonts", widthStitches: 150 });
+  const shapes = await Promise.all(["slab", "playfair", "montserrat", "bebas", "courier", "pacifico", "lobster", "dancing", "caveat", "vibes"].map(async font => (await readFile((await call("add_text", { pattern: file, text: "Hag", font, height: 20, thread: "310" })).file, "utf8")).replace(/\s/g, "")));
+  assert.equal(new Set(shapes).size, 10);
+});
+
+test("edit_pattern changes and removes backstitch without tracing again", async () => {
+  const made = await call("create_pattern", { image: "public/example-goose.png", title: "Lines", widthStitches: 40 });
+  const traced = await call("add_backstitch", { pattern: made.file, image: "public/example-goose.png", settings: made.settingsUsed });
+  const read = async (f: string) => JSON.parse(await readFile(f, "utf8")) as Pattern, was = (await read(traced.file)).backstitch!;
+  const changed = await call("edit_pattern", { pattern: traced.file, backstitch: { thread: "321", strands: 1 } }), now = (await read(changed.file)).backstitch!;
+  assert.deepEqual([now.thread.code, now.strands, now.paths], ["321", 1, was.paths]);
+  assert.equal((await read((await call("edit_pattern", { pattern: changed.file, backstitch: { remove: true } })).file)).backstitch, undefined);
+});
+
+test("create_bundle_patterns uses shared settings, own settings per design, and reports one bad artwork", async () => {
+  const image = "public/example-goose.png";
+  const { patterns } = await call("create_bundle_patterns", { size: "custom-4x5", colors: 6, designs: [{ image, name: "All" }, { image, name: "Own", size: "hoop-5x5", colors: 2 }, { image: "nope.png", name: "Bad" }] });
+  const [all, own, bad] = patterns;
+  assert.deepEqual([all.settingsUsed.width, all.settingsUsed.height, all.settingsUsed.colors], [56, 70, 6]);
+  assert.deepEqual([own.settingsUsed.width, own.settingsUsed.height, own.settingsUsed.colors], [56, 56, 2]);
+  assert.deepEqual(own.pdfSettings.display, { kind: "hoop", width: 5, height: 5 });
+  assert.ok(bad.error && !bad.file);
+  assert.equal(path.dirname(all.preview), path.dirname(all.file), "no subfolders");
+  const { BUNDLE_DEFAULTS } = await import("../lib/bundle-pattern.ts"), used = (await call("create_bundle_patterns", { designs: [{ image }] })).patterns[0];
+  assert.deepEqual([used.settingsUsed.colors, used.settingsUsed.sampling, used.pdfSettings.display.kind], [BUNDLE_DEFAULTS.colors, BUNDLE_DEFAULTS.sampling, "hoop"], "the page's defaults");
+  const wrong = await client.callTool({ name: "create_bundle_patterns", arguments: { designs: [{ image }], size: "9x99" } }).catch(() => ({ isError: true })) as { isError?: boolean };
+  assert.ok(wrong.isError);
+});
+
+test("package_pattern_bundle splits buyer PDFs into zips and orders the listing images", async () => {
+  const { unzipFiles } = await import("../lib/zip.ts");
+  const file = (await call("create_pattern", { image: "public/example-goose.png", title: "Goose", widthStitches: 30 })).file;
+  const designs = ["Goose A", "Goose B", "Goose C"].map(name => ({ pattern: file, name }));
+  const out = await call("package_pattern_bundle", { title: "Goose Set", designs, cover: "public/example-goose.png", photos: ["public/example-goose.png"], include: ["zips", "photos", "infographics"] });
+  assert.equal(out.buyerZips.length, 2);
+  const names: string[] = [];
+  for (const z of out.buyerZips) {
+    assert.ok((await stat(z.file)).size < 20_000_000);
+    names.push(...(await unzipFiles(await readFile(z.file))).map(e => e.name));
+  }
+  assert.deepEqual(names, ["a", "b", "c"].flatMap((n, i) => ["color", "black-and-white"].map(v => `0${i + 1}-goose-${n}-${v}.pdf`)));
+  assert.deepEqual(out.listingImages.map((f: string) => path.basename(f)), ["01-cover.jpg", "02-photo.jpg", "03-info-included.jpg", "04-info-sizes.jpg", "05-info-preview.jpg", "06-info-chart-styles.jpg", "07-info-order-bundle.jpg"]);
+  const { width, height } = await (await import("sharp")).default(out.listingImages[0]).metadata();
+  assert.deepEqual([width, height], [2000, 2667], "3:4 cover");
+  assert.deepEqual([...new Set([...out.listingImages, ...out.buyerZips.map((z: { file: string }) => z.file)].map(f => path.dirname(f)))], [out.folder], "one folder, no subfolders");
+  assert.deepEqual(out.notes, []);
+  const bare = await call("package_pattern_bundle", { title: "Goose Set", designs, include: ["zips", "photos", "infographics"] });
+  assert.match(bare.notes[0], /image 01 is missing/);
+  assert.equal(path.basename(bare.listingImages[0]), "02-info-included.jpg");
+  const quick = await call("package_pattern_bundle", { title: "Goose Set", designs, cover: "public/example-goose.png", include: ["photos"] });
+  assert.deepEqual([quick.buyerZips, quick.listingImages.length, quick.video], [[], 1, undefined]);
+  const clip = await call("package_pattern_bundle", { title: "Goose Set", designs, photos: ["public/example-goose.png"], include: ["video"] });
+  assert.equal(path.basename(clip.video), "08-video.mp4", "numbered after the infographics");
+  assert.ok((await stat(clip.video)).size > 10_000);
+});
+
 test("blended threads and half stitches flow through create_pattern, set_stitch_type, previews and PDFs", async () => {
   const made = await call("create_pattern", { image: "public/styles/scenic.png", title: "Depth", widthStitches: 90, colors: 16, blends: true });
   assert.ok(made.threads.every((t: { blend?: string[] }) => !t.blend), "blended shading keeps one thread per stitch");
@@ -449,6 +524,9 @@ test("image tools hand the agent the exact prompt and references instead of call
 
     const plain = await call("export_listing", { patterns: [made.file], delivery: "agent", video: false, seo: false, scenes: ["frame-photo"] });
     assert.equal(plain.imageTasks, undefined, "export_listing makes no AI photo unless asked (our own mockups only)");
+    // Fable & Row: no Etsy SEO even when it is left on, so no AI key is needed.
+    const fable = await call("export_listing", { patterns: [made.file], delivery: "agent", video: false, scenes: ["frame-photo"], pdfSettings: { shopName: "Fable & Row" } });
+    assert.ok(!fable.files.some((f: string) => f.endsWith("-etsy-seo.txt")) && fable.notes.some((n: string) => /without Etsy SEO/.test(n)));
     const exported = await call("export_listing", { patterns: [made.file], delivery: "agent", aiPhoto: true, video: false, seo: false, scenes: ["frame-photo"] });
     assert.ok(exported.files.some((f: string) => f.endsWith("-preview.png") && path.dirname(f) === exported.folder), "the stitched preview sits at the zip root");
     assert.equal(exported.imageTasks.length, 2, "with aiPhoto, export_listing hands its two AI photos (01 hero, 02 detail) to the agent");

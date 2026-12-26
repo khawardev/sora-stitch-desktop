@@ -1,5 +1,6 @@
 const { app, BrowserWindow, Menu, ipcMain, session, shell, dialog, net, nativeTheme, utilityProcess } = require('electron');
 const path = require('path');
+const { freePath, saveFiles } = require('./save-files');
 const fs = require('fs');
 const isMac = process.platform === 'darwin';
 
@@ -204,7 +205,7 @@ async function installUpdate() {
 
 /* ---------- downloads ---------- */
 
-// Every file the app hands over (zips, PDFs, images, videos) is saved straight into a new folder per day
+// Every file the app hands over (folders, PDFs, images, videos) is saved straight into a new folder per day
 // ("SoraStitch 2026-12-23") in the place chosen in Settings → Downloads (default: Downloads), with no save dialog. Same names get " (2)", never overwrite.
 const downloadsFile = () => path.join(app.getPath('userData'), 'downloads.json');
 function downloadDir() {
@@ -214,12 +215,6 @@ function downloadDir() {
 // Today in local time, year first so the folders sort by date.
 function dayFolder(d = new Date()) {
   return 'SoraStitch ' + [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
-}
-function freePath(dir, name) {
-  const ext = path.extname(name), base = name.slice(0, name.length - ext.length);
-  let file = path.join(dir, name);
-  for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${base} (${i})${ext}`);
-  return file;
 }
 function setupDownloads() {
   session.defaultSession.on('will-download', (_e, item) => {
@@ -234,6 +229,8 @@ handle('downloads:choose', async () => {
   if (!r.canceled && r.filePaths[0]) fs.writeFileSync(downloadsFile(), JSON.stringify({ folder: r.filePaths[0] }));
   return downloadDir();
 });
+// Several files as one new folder inside today's folder (every multi-file download). Returns the folder's name.
+handle('downloads:saveFolder', (_e, name, files) => saveFiles(path.join(downloadDir(), dayFolder()), name, files));
 // Today's folder once it exists, otherwise the place the daily folders are made.
 handle('downloads:open', () => { const today = path.join(downloadDir(), dayFolder()); return shell.openPath(fs.existsSync(today) ? today : downloadDir()); });
 

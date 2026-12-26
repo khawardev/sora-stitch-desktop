@@ -2,10 +2,10 @@ import type {Pattern} from "./types";
 import {createPatternPdf} from "./pdf";
 import {DEFAULT_PDF_SETTINGS} from "./pdf-settings";
 import {renderPatternStitchCanvas} from "./stitch-texture";
-import {VIDEO_DURATION_MS,videoPages} from "./video-plan";
+import {VIDEO_DURATION_MS,bundleHoldMs,videoPages} from "./video-plan";
 import {loadCanvasFonts} from "./canvas-fonts";
 import {card,frame,label} from "./listing-graphics";
-import {brand} from "./brand";
+import {brand,themeFor} from "./brand";
 
 function fit(ctx:CanvasRenderingContext2D,image:HTMLCanvasElement|HTMLImageElement,x:number,y:number,w:number,h:number){
   const scale=Math.min(w/image.width,h/image.height);
@@ -29,12 +29,14 @@ export function squareScroll(heights:number[],ms:number){
   for(let i=0;i<moves;i++){const d=travel*dist[i]/sum;if(ms<t+d)return stops[i]+dist[i]*glide(Math.max(0,ms-t)/d);t+=d+PAUSE;}
   return stops[moves];
 }
-export function drawVideoFrame(ctx:CanvasRenderingContext2D,_logo:HTMLCanvasElement|HTMLImageElement,preview:HTMLCanvasElement,pages:(HTMLCanvasElement|HTMLImageElement)[],numbers:number[],totalPages:number,ms:number,shop=brand().name){
+// `designs`: how many the preview shows (a bundle's grid, see bundlePreview).
+export function drawVideoFrame(ctx:CanvasRenderingContext2D,_logo:HTMLCanvasElement|HTMLImageElement,preview:HTMLCanvasElement,pages:(HTMLCanvasElement|HTMLImageElement)[],numbers:number[],totalPages:number,elapsed:number,shop=brand().name,designs=1){
+  const ms=Math.max(0,elapsed-bundleHoldMs(designs));
   frame(ctx,1080,1080,"Pattern Preview",shop);
   const heights=[SQ.h,...pages.map(page=>page.height*SQUARE_PAGE_W/page.width+40)],offset=squareScroll(heights,ms);
   const tops:number[]=[];let y=0;for(const h of heights){tops.push(y);y+=h+SQ_GAP;}
   const current=tops.findLastIndex(top=>top<=offset+SQ.h/2);
-  label(ctx,[current===0?"Finished design":`PDF page ${numbers[current-1]} of ${totalPages}`],540,210,22);
+  label(ctx,[current===0?designs>1?`All ${designs} designs`:"Finished design":`PDF page ${numbers[current-1]} of ${totalPages}`],540,210,22);
   ctx.save();ctx.beginPath();ctx.rect(SQ.x,SQ.y,SQ.w,SQ.h);ctx.clip();
   heights.forEach((h,i)=>{
     const top=SQ.y+tops[i]-offset;
@@ -44,6 +46,16 @@ export function drawVideoFrame(ctx:CanvasRenderingContext2D,_logo:HTMLCanvasElem
     else ctx.drawImage(pages[i-1],SQ.x+20,top+20,SQUARE_PAGE_W,h-40);
   });
   ctx.restore();
+}
+// Every design of a bundle in one grid, shaped like the square video's card.
+export function bundlePreview(designs:(HTMLCanvasElement|HTMLImageElement)[]):HTMLCanvasElement{
+  const canvas=document.createElement("canvas");canvas.width=1800;canvas.height=1360;
+  const ctx=canvas.getContext("2d")!,cols=Math.ceil(Math.sqrt(designs.length)),rows=Math.ceil(designs.length/cols),w=canvas.width/cols,h=canvas.height/rows;
+  designs.forEach((image,i)=>{
+    const row=Math.floor(i/cols),inRow=Math.min(cols,designs.length-row*cols);
+    fit(ctx,image,(canvas.width-inRow*w)/2+(i%cols)*w+20,row*h+20,w-40,h-40);
+  });
+  return canvas;
 }
 // The 9:16 video (1080×1920, Reels/TikTok/Shorts): one tall card scrolls smoothly through the finished design (slow
 // zoom) and then each PDF page, settling on every page before gliding to the next. Text stays out of the top and bottom
@@ -84,8 +96,9 @@ export function drawVerticalVideoFrame(ctx:CanvasRenderingContext2D,_logo:HTMLCa
   ctx.restore();
   // Progress: one dot per card, the current one long.
   const dot=14,space=12,wide=48,width=(slots-1)*(dot+space)+wide;
+  const look=themeFor(shop),rest=look.id==="fable"?"#cfd6e2":"#c9c9c4";
   let x=540-width/2;
-  for(let i=0;i<slots;i++){const w=i===current?wide:dot;ctx.fillStyle=i===current?"#1d1d1b":"#c9c9c4";ctx.beginPath();ctx.roundRect(x,1610,w,dot,dot/2);ctx.fill();x+=w+space;}
+  for(let i=0;i<slots;i++){const w=i===current?wide:dot;ctx.fillStyle=i===current?look.ink:rest;ctx.beginPath();ctx.roundRect(x,1610,w,dot,dot/2);ctx.fill();x+=w+space;}
 }
 // Renders `draw(elapsedMs)` on `canvas` for `duration` ms into a video: WebCodecs where available, else recorded live
 // (MP4 where the browser can, else WebM).
@@ -153,10 +166,16 @@ export async function createPatternVideo(pattern:Pattern,onProgress:(message:str
   const doc=createPatternPdf(pattern,{...(pattern.pdfSettings??DEFAULT_PDF_SETTINGS),chartMode:"colour"});
   return createScrollVideo(new Uint8Array(doc.output("arraybuffer")),()=>renderPatternStitchCanvas(pattern,pattern.palette.map(t=>t.rgb as [number,number,number]),Math.min(24,1600/Math.max(pattern.width,pattern.height))),brand(pattern.pdfSettings).name,onProgress,vertical);
 }
+// The bundle's square video: all its designs, then the colour PDF of `sample`.
+export async function createBundleVideo(designs:Pattern[],sample:Pattern,onProgress:(message:string)=>void):Promise<{blob:Blob;extension:string}> {
+  const doc=createPatternPdf(sample,{...(sample.pdfSettings??DEFAULT_PDF_SETTINGS),chartMode:"colour"});
+  return createScrollVideo(new Uint8Array(doc.output("arraybuffer")),()=>bundlePreview(designs.map(bundleTile)),brand(sample.pdfSettings).name,onProgress,false,designs.length);
+}
+export const bundleTile=(p:Pattern)=>renderPatternStitchCanvas(p,p.palette.map(t=>t.rgb as [number,number,number]),Math.min(24,800/Math.max(p.width,p.height)));
 // The listing video for any product: the finished design card, then the PDF's pages scrolling past (also used by the
 // tapestry crochet page with its pattern graph PDF).
-export async function createScrollVideo(pdfBytes:Uint8Array,makePreview:()=>HTMLCanvasElement,shop:string,onProgress:(message:string)=>void,vertical=false):Promise<{blob:Blob;extension:string}> {
-  const size=vertical?{width:1080,height:1920}:{width:1080,height:1080},duration=vertical?VERTICAL_VIDEO_MS:VIDEO_DURATION_MS;
+export async function createScrollVideo(pdfBytes:Uint8Array,makePreview:()=>HTMLCanvasElement,shop:string,onProgress:(message:string)=>void,vertical=false,designs=1):Promise<{blob:Blob;extension:string}> {
+  const size=vertical?{width:1080,height:1920}:{width:1080,height:1080},duration=vertical?VERTICAL_VIDEO_MS:VIDEO_DURATION_MS+bundleHoldMs(designs);
   if(typeof MediaRecorder==="undefined" || !HTMLCanvasElement.prototype.captureStream) throw new Error("Video export needs a browser with canvas recording support. Try current Chrome or Safari.");
   onProgress("Preparing PDF pages…");
   const pdfjs=await import("pdfjs-dist");
@@ -178,7 +197,7 @@ export async function createScrollVideo(pdfBytes:Uint8Array,makePreview:()=>HTML
     const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Video canvas unavailable.");
     const draw=(elapsed:number)=>{
       if(vertical)return drawVerticalVideoFrame(ctx,logo,preview,pages,numbers,pdf.numPages,elapsed,shop);
-      drawVideoFrame(ctx,logo,preview,pages,numbers,pdf.numPages,elapsed,shop);
+      drawVideoFrame(ctx,logo,preview,pages,numbers,pdf.numPages,elapsed,shop,designs);
     };
     return await recordCanvas(canvas,duration,draw,percent=>onProgress(`Recording ${vertical?"9:16":"square"} video… ${percent}%`));
   }finally{await task.destroy();pages.forEach(page=>{page.width=0;page.height=0;});}

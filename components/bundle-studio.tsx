@@ -9,7 +9,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { NavPdf as FileText } from "@/components/ui/icons";
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Close as X, Download, LinkIcon as Link2, MagicWand as Wand2, Picture as ImagePlus, Refresh as RotateCcw, Sparkles, Spinner as LoaderCircle, Trash as Trash2 } from "@/components/ui/icons";
 import { ImageModelFields } from "@/components/image-model-picker";
-import { SeoPanel, keywordLibrary, loadSavedKeywords } from "@/components/seo-panel";
+import { SeoPanel, keywordLibrary, loadSavedKeywords, useWritesSeo } from "@/components/seo-panel";
 import { Button } from "@/components/ui/button";
 import { IMAGE_ACCEPT, ImageDropzone } from "@/components/ui/image-dropzone";
 import { Input } from "@/components/ui/input";
@@ -19,12 +19,11 @@ import { contactSheet, fetchLink, openPdf, pdfText, renderPdfPage } from "@/lib/
 import { getBrowserArtwork } from "@/lib/artwork-browser";
 import { PENDING_SET_KEY } from "@/lib/bundle-designs";
 import { BUNDLE_LAYOUTS, MAX_BUNDLE_DESIGNS, MAX_BUNDLE_IMAGES, MAX_INSPIRATIONS, type BundleLayout, type BundleShot } from "@/lib/bundle-prompt";
-import { downloadBlob, jpegDataUrl, readFile } from "@/lib/image";
+import { downloadBlob, downloadFolder, jpegDataUrl, readFile } from "@/lib/image";
 import { imageSettings } from "@/lib/image-model";
 import { safeFilename } from "@/lib/pattern";
 import { runPool } from "@/lib/run-pool";
 import { SEO_KEYWORDS_KEY, seoText, type SeoResult } from "@/lib/seo";
-import { zipFiles } from "@/lib/zip";
 import { jsonBody, resultBlob } from "@/lib/api-client";
 import { Frame } from "@/components/ui/frame-card";
 
@@ -82,7 +81,7 @@ export function BundleStudio() {
   const [layouts, setLayouts] = useState<BundleLayout[]>([]);
   const [headline, setHeadline] = useState("");
   const [notes, setNotes] = useState("");
-  const [withSeo, setWithSeo] = useState(true);
+  const [withSeo, setWithSeo] = useState(true), shopSeo = useWritesSeo();
   const [planning, setPlanning] = useState(false);
   const [shots, setShots] = useState<Shot[]>([]);
   const [seo, setSeo] = useState<{ result: SeoResult; signature: string } | null>(null);
@@ -240,7 +239,7 @@ export function BundleStudio() {
     setSeoBusy(true);
     try {
       const previews = await Promise.all(list.map(d => jpegDataUrl(preview(d), 512, 0.82)));
-      const response = await post("/api/bundle/seo", { ...brief(list, name), count: 1, previews, keywords: keywordLibrary(savedKeywords) });
+      const response = await post("/api/bundle/seo", { ...brief(list, name), count: 1, previews, aiMockups: shots.some(s => s.result), keywords: keywordLibrary(savedKeywords) });
       setSeo({ result: await response.json(), signature: signature(list) });
     } catch (e) { setError(`SEO: ${message(e, "could not be written.")}`); }
     finally { setSeoBusy(false); }
@@ -280,7 +279,7 @@ export function BundleStudio() {
       const name = title.trim() || (await suggestName(list));
       const sheet = await contactSheet(await Promise.all(list.map(d => jpegDataUrl(preview(d), 768, 0.88))));
       job.current = { brief: brief(list, name), sheet, inspirations: inspirations.map(i => i.source) };
-      if (withSeo) void writeSeo(list, name);
+      if (withSeo && shopSeo) void writeSeo(list, name);
       const plan: { shots: BundleShot[] } = await (await post("/api/bundle/plan", { ...job.current.brief, sheet, inspirations: job.current.inspirations }, signal)).json();
       shots.forEach(s => { if (s.result) { URL.revokeObjectURL(s.result.url); urls.current.delete(s.result.url); } });
       const next = plan.shots.map(shot => ({ id: ++seq.current, shot, status: "queued" as const }));
@@ -294,7 +293,7 @@ export function BundleStudio() {
     const name = safeFilename(title || seo?.result.title.split(/[,|-]/)[0] || "cross-stitch-bundle");
     const files = await Promise.all(shots.filter(s => s.result).map(async (s, n) => ({ name: `${name}/images/${String(n + 1).padStart(2, "0")}-${name}.jpg`, data: new Uint8Array(await s.result!.blob.arrayBuffer()) })));
     if (seo) files.push({ name: `${name}/${name}-etsy-seo.txt`, data: new TextEncoder().encode(seoText(seo.result)) });
-    downloadBlob(zipFiles(files), `${name}.zip`);
+    await downloadFolder(files, `${name}`);
   }
 
   const done = shots.filter(s => s.status === "done").length;
@@ -378,7 +377,7 @@ export function BundleStudio() {
             <ImageModelFields />
           </div></Disclosure>
           <ToolPanel title="Create">
-            <label className="flex items-center gap-2 text-base"><input type="checkbox" checked={withSeo} onChange={e => setWithSeo(e.target.checked)} />Also write title, description and tags</label>
+            {shopSeo ? <label className="flex items-center gap-2 text-base"><input type="checkbox" checked={withSeo} onChange={e => setWithSeo(e.target.checked)} />Also write title, description and tags</label> : null}
             <Button disabled={designs.length < 2 || working || naming || Boolean(loading)} onClick={() => void create()}>
               {planning ? <LoaderCircle className="animate-spin" /> : <Sparkles />}{planning ? "Planning images…" : `Create ${count} bundle ${count === 1 ? "image" : "images"}`}
             </Button>
@@ -460,7 +459,7 @@ export function BundleStudio() {
             </Frame>
           ) : null}
 
-          <Frame title="Etsy SEO">
+          {shopSeo ? <Frame title="Etsy SEO">
             <SeoPanel
               bare
               seo={seo?.result ?? null}
@@ -473,7 +472,7 @@ export function BundleStudio() {
               onGenerate={() => void writeSeo()}
               intro="Reads every design and its PDF text, then writes one bundle title, a description listing each design, and 13 tags."
             />
-          </Frame>
+          </Frame> : null}
         </ToolWorkspace>
 
       </ToolLayout>

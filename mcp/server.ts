@@ -15,7 +15,7 @@ import { z } from "zod";
 import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { del as deleteStored, listAll, put, TEMP } from "../lib/storage.ts";
 import { currentActor, runAs } from "../lib/request-context.ts";
-import { setBrandSource } from "../lib/brand.ts";
+import { brand, setBrandSource, writesSeo } from "../lib/brand.ts";
 import { createMcpHandler, McpServer, type ServerContext } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { toNodeHandler } from "@modelcontextprotocol/node";
@@ -38,17 +38,22 @@ import { bundleGrid, LISTING_DISPLAYS, type ListingDisplay } from "../lib/ai-moc
 import { renderPatternStitchCanvas, setStitchStyleSource, STITCH_STYLES, type StitchStyle } from "../lib/stitch-texture.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { designSize, embroideryCutout, embroideryDetails, embroideryImage, embroideryVideo, parseJef } from "../lib/embroidery-file.ts";
-import { drawVerticalVideoFrame, drawVideoFrame, SQUARE_PAGE_W, VERTICAL_SLOT, VERTICAL_VIDEO_MS } from "../lib/pattern-video.ts";
-import { VIDEO_DURATION_MS, videoPages } from "../lib/video-plan.ts";
-import { DEFAULT_SEO_KEYWORDS, mergeKeywords, seoFactsFor, seoText, type SeoResult } from "../lib/seo.ts";
+import { bundlePreview, bundleTile, drawVerticalVideoFrame, drawVideoFrame, SQUARE_PAGE_W, VERTICAL_SLOT, VERTICAL_VIDEO_MS } from "../lib/pattern-video.ts";
+import { VIDEO_DURATION_MS, bundleHoldMs, videoPages } from "../lib/video-plan.ts";
+import { DEFAULT_SEO_KEYWORDS, mergeKeywords, pdfTitle, seoFactsFor, seoText, type SeoResult } from "../lib/seo.ts";
 import { unzipFiles, zipChunks, zipFiles, type ZipEntry } from "../lib/zip.ts";
 import { createReadStream, createWriteStream } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { contactSheet } from "../lib/bundle.ts";
+import { bundleFactsFor } from "../lib/bundle-seo.ts";
+import { BUNDLE_DEFAULTS, BUNDLE_SIZES, bundleConversion, coverHeading, ETSY_MAX_FILES, ORDER_DEFAULTS, photoRatio, splitDeliverables, typedHeading, withDisplay, type BundleSettings } from "../lib/bundle-pattern.ts";
+import { addBorder, CROSS_STYLES, hasBorder, lockBorder, removeBorder, textSpot, type CrossBorder, type CrossStyle } from "../lib/cross-border.ts";
+import { pasteClip } from "../lib/selection.ts";
+import { renderTapestryHero } from "../lib/tapestry-listing.ts";
 import { MAX_SET, setDesignScene } from "../lib/bundle-designs.ts";
 import { frame, itemNumber, layerBox, listingCsv, listingText, RATIOS, type Copy } from "../lib/bulk-editor.ts";
-import { bundleImagePrompt, COVER_TEXT, planBundleImages, SAGE, WALL, type BundleImage } from "../lib/bundle-templates.ts";
+import { bundleImagePrompt, COVER_TEXT, coverBand, planBundleImages, WALL, type BundleImage } from "../lib/bundle-templates.ts";
 import { DETAIL_LEVELS, NICHES, SEASONS, SURPRISE, type Concept, type Idea } from "../lib/idea-catalog.ts";
 import { DESIGN_DIRECTIONS } from "../lib/design-inspiration.ts";
 import { pastTitles, recentHistory } from "../lib/creative-history.ts";
@@ -57,6 +62,7 @@ import { createTemplate, deleteTemplate, detectAreas, getTemplate, listTemplates
 import { AUTO_RATIOS } from "../lib/template-detect.ts";
 import { geminiImage } from "../lib/gemini-image.ts";
 import { openai } from "../lib/openai-server.ts";
+import { fontTextMask, TEXT_FONTS } from "../lib/text-fonts.ts";
 import { registerFiletTools } from "./filet-tools.ts";
 import { registerTapestryTools } from "./tapestry-tools.ts";
 
@@ -228,16 +234,16 @@ async function promptPack(tasks: ImageTask[], file: string, kind: keyof typeof P
 }
 
 // The layout reference for one bundle photo: the planned frames on the wall with the real design previews inside
-// (and, on the cover, the sage band with its text), so the agent's image model copies the composition exactly.
+// (and, on the cover, the shop's band with its text), so the agent's image model copies the composition exactly.
 async function bundleLayoutImage(plan: BundleImage, title: string, total: number, previews: Awaited<ReturnType<typeof loadImage>>[]) {
   const S = 1536, canvas = createCanvas(S, S), ctx = canvas.getContext("2d");
   ctx.fillStyle = WALL; ctx.fillRect(0, 0, S, S);
   if (plan.band) {
-    const y = plan.band.y * S, h = plan.band.h * S;
-    ctx.fillStyle = SAGE; ctx.fillRect(0, y, S, h);
+    const y = plan.band.y * S, h = plan.band.h * S, band = coverBand();
+    ctx.fillStyle = band.hex; ctx.fillRect(0, y, S, h);
     ctx.fillStyle = "#ffffff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.font = `bold ${Math.round(h * COVER_TEXT.count.size)}px Manrope`; ctx.fillText(`${total} in 1`, S / 2, y + h * COVER_TEXT.count.at);
-    ctx.font = `bold ${Math.round(h * COVER_TEXT.title.size)}px Manrope`; ctx.fillText(title.toUpperCase(), S / 2, y + h * COVER_TEXT.title.at, S * 0.9);
+    ctx.font = `bold ${Math.round(h * COVER_TEXT.count.size)}px ${band.family}`; ctx.fillText(`${total} in 1`, S / 2, y + h * COVER_TEXT.count.at);
+    ctx.font = `bold ${Math.round(h * COVER_TEXT.title.size)}px ${band.family}`; ctx.fillText(title.toUpperCase(), S / 2, y + h * COVER_TEXT.title.at, S * 0.9);
   }
   for (const s of plan.slots) {
     const x = s.x * S, y = s.y * S, w = s.w * S, h = s.h * S, b = Math.min(w, h) * 0.07;
@@ -276,7 +282,7 @@ const pdfShape = z.object({
   marginInches: z.number().min(0).max(6).optional().describe("Fabric margin per side for the cutting size."),
   stitchingOver: z.union([z.literal(1), z.literal(2)]).optional().describe("1 = over one Aida block, 2 = over two (evenweave/linen)."),
   shopName: z.string().max(80).optional().describe("Shop name on the PDF cover and footer. Default: the account's branding (Settings → Branding), else SoraStitch."),
-  shopUrl: z.string().max(120).optional().describe("Shop link in the copyright footer, e.g. myshop.etsy.com. Default: the account's, else sorastitch.etsy.com."),
+  shopUrl: z.string().max(120).optional().describe("Shop link in the copyright footer, e.g. myshop.etsy.com. Default: the account's, else the named shop's own (Fable & Row = fableandrow.etsy.com), else sorastitch.etsy.com."),
   flossOrder: z.enum(["stitches", "code"]).optional(),
   display: z.object({ kind: z.enum(["frame", "hoop", "qsnap"]), width: z.number().min(2).max(60), height: z.number().min(2).max(60) }).optional().describe("The buyer's hoop / frame / Q-Snap, width x height (hoop: height = width). The cover then says \"Fits a 14×10 frame…\", plus a shop tip in brackets when that size is hard to buy. Leave out for a plain finished size: the cover then has no fit line."),
 }).optional().describe("PDF layout options; missing ones keep the pattern's own or the defaults.");
@@ -419,7 +425,7 @@ async function mockups(p: Pattern, dir: string, scenes?: readonly MockupSceneId[
   await loadMockupTextures(file => loadImage(path.join(ROOT, "public/textures", file)) as unknown as Promise<CanvasImageSource>);
   const photo = photoPath ? await loadImage(photoPath) as unknown as CanvasImageSource : undefined;
   for (const scene of scenes) {
-    const canvas = renderMockup(trimPattern(p), scene, size, { photo }) as unknown as Canvas;
+    const canvas = renderMockup(trimPattern(p), scene, size, { photo, bundle: kind === "bundle" }) as unknown as Canvas;
     const blob = await encodeWithinBudget(async quality => new Blob([new Uint8Array(await canvas.encode("jpeg", Math.round(quality * 100)))]));
     const slot = (LISTING_PHOTO_ORDER[kind] as readonly string[]).indexOf(scene);
     files.push(await save(path.join(dir, slot >= 0 ? `${listingPhotoName(slot + firstSlot, scene)}.jpg` : `${base}-mockup-${MOCKUP_SCENES.findIndex(s => s.id === scene) + 2}-${scene}.jpg`), await blobBytes(blob)));
@@ -519,7 +525,7 @@ async function video(p: Pattern, dir: string, vertical = false) {
   return pdfVideo(bytes, preview, path.join(dir, `${safeFilename(design.title)}-${vertical ? "9x16" : "square"}-preview.mp4`), vertical);
 }
 // The finished piece (`preview`), then the PDF's pages scrolling past, as an MP4 at `file`.
-async function pdfVideo(bytes: Uint8Array, preview: unknown, file: string, vertical = false, shop?: string) {
+async function pdfVideo(bytes: Uint8Array, preview: unknown, file: string, vertical = false, shop?: string, designs = 1) {
   const mupdf = await import("mupdf");
   const doc = mupdf.Document.openDocument(bytes, "application/pdf");
   const total = doc.countPages(), numbers = videoPages(total), pages: Awaited<ReturnType<typeof loadImage>>[] = [];
@@ -532,9 +538,9 @@ async function pdfVideo(bytes: Uint8Array, preview: unknown, file: string, verti
   const W = 1080, H = vertical ? 1920 : 1080;
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext("2d");
-  return encodeVideo(file, W, H, Math.round((vertical ? VERTICAL_VIDEO_MS : VIDEO_DURATION_MS) / 1000 * 30), i => {
+  return encodeVideo(file, W, H, Math.round((vertical ? VERTICAL_VIDEO_MS : VIDEO_DURATION_MS + bundleHoldMs(designs)) / 1000 * 30), i => {
     // Every frame moves (scroll, zoom), so each one is drawn.
-    (vertical ? drawVerticalVideoFrame : drawVideoFrame)(ctx as unknown as CanvasRenderingContext2D, logo as unknown as HTMLImageElement, preview as HTMLCanvasElement, pages as unknown as HTMLImageElement[], numbers, total, i * 1000 / 30, shop);
+    (vertical ? drawVerticalVideoFrame : drawVideoFrame)(ctx as unknown as CanvasRenderingContext2D, logo as unknown as HTMLImageElement, preview as HTMLCanvasElement, pages as unknown as HTMLImageElement[], numbers, total, i * 1000 / 30, shop, designs);
     return Buffer.from(ctx.getImageData(0, 0, W, H).data.buffer);
   });
 }
@@ -569,6 +575,9 @@ async function seo(patterns: Pattern[], dir: string, { title, keywords = [], pat
   const file = await save(path.join(dir, `${safeFilename(name)}-etsy-seo.txt`), seoText(result));
   return { ...result, file };
 }
+
+const NO_SEO = "Fable & Row lists without Etsy SEO text, so none was written.";
+const shopOf = (p: Pattern | undefined, settings?: { shopName?: string }) => brand({ shopName: settings?.shopName || p?.pdfSettings?.shopName }).name;
 
 type Extra = ServerContext;
 function progress(extra: Extra) {
@@ -630,7 +639,8 @@ async function exportListing(patternFiles: string[], a: { listingType?: ListingK
   const clip = await readFile(path.join(process.cwd(), "public", CROSS_STITCH_MADE_BY_ME)).catch(() => null);
   if (clip) files.push(await save(path.join(listing, `${listingPhotoName(LISTING_PHOTO_ORDER[kind].length + firstPhotoSlot(kind) + 1, "made-by-me")}.mp4`), clip));
   else notes.push("made-by-me video skipped: public/videos is not available here.");
-  if (a.seo !== false) {
+  if (a.seo !== false && !writesSeo(shopOf(patterns[0], a.pdfSettings))) notes.push(NO_SEO);
+  else if (a.seo !== false) {
     step("Etsy SEO");
     // The zip always carries the SEO: retried, and the export fails rather than zip without it.
     for (let attempt = 1; ; attempt++) {
@@ -646,18 +656,31 @@ async function exportListing(patternFiles: string[], a: { listingType?: ListingK
   return { result: { folder: dir, zip, files, notes, ...(imageTasks.length ? { imageTasks, imageTasksNote: "Generate the AI photo yourself (see the task), then save it with save_generated_image. It is saved in the listing folder, not in the zip." } : {}) }, images };
 }
 
+// The short design name the app writes for PDFs, read from a small preview.
+const aiName = async (p: Pattern) => (await api("pattern-name", { image: await jpegUrl(previewBytes(p), 512, 82) })).name as string;
+const dmcThread = (code: string) => { const t = DMC.find(x => x.code === code); if (!t) throw new Error(`Unknown DMC code ${code}. Use find_threads.`); return { ...t }; };
+// The border record set_border saves beside a pattern: what it added, so it can be changed, removed or protected later.
+const borderArg = z.string().optional().describe("Path or URL of the `border` file set_border returned.");
+async function loadBorder(file: string, p: Pattern): Promise<CrossBorder> {
+  let b: CrossBorder;
+  try { b = JSON.parse((isUrl(file) ? await (await fetch(file)).text() : await readFile(path.resolve(file), "utf8"))); } catch { throw new Error(`${file} is not a border file.`); }
+  if (!b?.size || !b.thread || !Array.isArray(b.locked) || !Array.isArray(b.painted)) throw new Error(`${file} is not a border file.`);
+  if (!hasBorder(p, b)) throw new Error("This chart no longer has that border (it was resized, reconverted or trimmed). Leave `border` out.");
+  return b;
+}
+
 // Bundle designs as preview JPEGs, each with a name and a short description (patterns: size, colours and threads).
 async function bundleDesigns(list: { pattern?: string; image?: string; name?: string }[], side: number, quality: number) {
-  const previews: string[] = [], designs: { name: string; text: string }[] = [];
+  const previews: string[] = [], designs: { name: string; text: string }[] = [], patterns: Pattern[] = [];
   for (const [i, d] of list.entries()) {
     if (d.pattern) {
       const p = await loadPattern(d.pattern), s = info(p);
-      previews.push(await jpegUrl(previewBytes(p), side, quality));
+      previews.push(await jpegUrl(previewBytes(p), side, quality)); patterns.push({ ...p, title: d.name || p.title });
       designs.push({ name: d.name || p.title, text: `${s.designWidth} x ${s.designHeight} stitches, ${s.colours} colours: ${s.threads.slice(0, 8).map(t => `DMC ${t.code} ${t.name}`).join(", ")}` });
     } else if (d.image) { previews.push(await jpegUrl(await readSource(d.image), side, quality)); designs.push({ name: d.name || `Design ${i + 1}`, text: "" }); }
     else throw new Error(`Design ${i + 1} needs a pattern or an image.`);
   }
-  return { previews, designs };
+  return { previews, designs, patterns };
 }
 
 // ---------- tool results ----------
@@ -711,15 +734,18 @@ const STITCH_STYLE_IDS = STITCH_STYLES.map(st => st.id) as [StitchStyle, ...Stit
 const DEFAULT_STITCH_STYLE: StitchStyle = STITCH_STYLE_IDS.includes(process.env.STITCH_STYLE as StitchStyle) ? process.env.STITCH_STYLE as StitchStyle : "gaps";
 const stitchStyleStore = new AsyncLocalStorage<StitchStyle>();
 setStitchStyleSource(() => stitchStyleStore.getStore());
-const STYLED_TOOLS = new Set(["create_pattern", "pattern_info", "refine_pattern", "adjust_pattern_canvas", "preview_pattern", "edit_pattern", "view_pattern", "paint_pattern", "resize_pattern", "set_stitch_type", "add_backstitch", "compare_to_source", "edit_pdf", "create_pdf", "create_mockups", "create_ai_photo", "create_template_mockups", "create_mockup_batch", "create_video", "create_vertical_video", "generate_listing_copy", "create_bundle_images", "generate_bundle_seo", "package_bundle", "export_listing"]);
+const STYLED_TOOLS = new Set(["create_pattern", "pattern_info", "refine_pattern", "adjust_pattern_canvas", "preview_pattern", "edit_pattern", "view_pattern", "paint_pattern", "resize_pattern", "set_stitch_type", "add_backstitch", "set_border", "add_text", "create_bundle_patterns", "compare_to_source", "edit_pdf", "create_pdf", "create_mockups", "create_ai_photo", "create_template_mockups", "create_mockup_batch", "create_video", "create_vertical_video", "generate_listing_copy", "create_bundle_images", "generate_bundle_seo", "package_bundle", "package_pattern_bundle", "export_listing"]);
 const stitchStyleArg = z.enum(STITCH_STYLE_IDS).optional().describe(`Stitch look in stitched images: "gaps" (default: thin fabric slits and open corner holes), "solid" (packed, no fabric showing) or "classic" (the original rendered stitch).`);
+const shopArg = z.string().trim().max(60).optional().describe("Shop whose name, link and look to use, like the app's shop menu: \"SoraStitch\" or \"Fable & Row\" (default: the account's branding, else SoraStitch).");
+// A call's own `shop` is the active shop for everything that call makes.
+const inShop = <T>(shop: unknown, fn: () => T) => typeof shop === "string" && shop.trim() ? runAs({ id: "local", plan: "pro", local: true, ...currentActor(), brand: brand({ shopName: shop }) }, fn) : fn();
 function tool<S extends z.ZodRawShape>(server: McpServer, name: string, description: string, shape: S, run: (args: z.infer<z.ZodObject<S>>, extra: Extra) => Promise<ReturnType<typeof ok>>) {
   const styled = STYLED_TOOLS.has(name), inputShape = styled ? { ...shape, stitchStyle: stitchStyleArg } : shape;
   server.registerTool(name, { description, inputSchema: z.object(inputShape) }, (async (args: z.infer<z.ZodObject<S>> & { stitchStyle?: StitchStyle }, extra: Extra) => stitchStyleStore.run(args.stitchStyle ?? DEFAULT_STITCH_STYLE, async () => {
     const published = new Map<string, Promise<string>>();
     running++;
     try {
-      const result = await run(args, extra);
+      const result = await inShop((args as { shop?: unknown }).shop, () => run(args, extra));
       if (HOSTED) result.content[0] = { type: "text", text: JSON.stringify(await publish(JSON.parse((result.content[0] as { text: string }).text), published), null, 2) };
       return result;
     }
@@ -735,7 +761,7 @@ const INSTRUCTIONS = `SoraStitch: create sellable cross-stitch patterns end to e
 Visual refinement workflow (follow the user's requested review/approval boundary): ${JSON.stringify(VISUAL_REFINEMENT_WORKFLOW)}
 Typical flow: stitch_capabilities (option lists) → generate_ideas → develop_concept → generate_artwork (returns an imageTask: you generate the artwork) → create_pattern (choose size by stitches, inches + fabric count, or an exact targetStitches like 120000) → pattern_info and diagnose_pattern (check quality and locate problem stitches) → compare_to_source and view_pattern (find problems) → paint_pattern / edit_pattern / resize_pattern (fix them, then view_pattern again) → preview_pattern (show the latest edits and wait for requested user review) → export_listing (PDFs, AI photo, mockups, video, SEO, zip, only when authorized).
 Refinement: diagnose_pattern locates isolated stitches and rare threads by 1-based column/row. Use refine_pattern with the original source image and previous settingsUsed to rerun Auto refine or change any converter control (autoRefine=false applies controls exactly). This regenerates cells and replaces manual edits; use paint_pattern, edit_pattern and resize_pattern to keep manual work. safeAreas preserves local outline coverage during reconversion, not painted cells. Use adjust_pattern_canvas to add blank working space or trim editing margins. These editing tools save new versions by default; use previousFile or another earlier file to undo. Inspect details with view_pattern, compare_to_source and diagnose_pattern after changes, then preview_pattern for the final user image. Isolated highlights and photo dithering can be intentional; never treat a low diagnostic count as proof of a perfect pattern.\nFine-tuning: view_pattern shows any area with ruler numbers and a text grid (one character per stitch); paint_pattern then paints, erases, draws lines and rectangles, flood-fills, recolours inside an area, copies/moves/flips areas and mirrors halves, all by 1-based column/row, and saves a new file each time (earlier files are your undo history).\nPreviews: when the user asks to see a cross-stitch pattern, call preview_pattern with framing=design and the latest .stitch.json path or URL after creating or editing it (including auto_create_listing). It returns the full stitched PNG as MCP image content: display that image in chat and provide the returned preview file or download URL. Other pattern tools include small thumbnails for inspection; preview_pattern supplies the full image for the user.\nApp pages → tools: Editor = view_artwork, pick_pattern_colors, create_pattern, refine_pattern, set_stitch_type, diagnose_pattern, adjust_pattern_canvas, pattern_info, preview_pattern, view_pattern, paint_pattern, edit_pattern, resize_pattern, create_pdf, create_mockups, create_video, create_vertical_video, generate_seo, export_listing (create_pattern's deliver also makes chosen PDFs/videos right away); Ideas = generate_ideas, develop_concept, generate_artwork, analyze_inspiration, check_freshness; Bundle designs = plan_bundle_set; Bundles = create_bundle_images, generate_bundle_seo, package_bundle (one zip: a folder per design with PDFs, Templates, hero, listing text); Templates = create_ai_photo with images, and mockup templates: upload_template (areas auto-detected when left out) → view_template (check them) → update_template (fix any setting, or redetect: true to auto-set everything again) → create_template_mockups (one design, one template, any ratios/sizes) or create_mockup_batch (many designs, a random template each, no repeats in the last 10, one zip with a folder per design); a ratio a template has no crop for is framed around the subject and saved to it automatically; Embroidery mockups page = create_embroidery_media (.jef → 1:1 image, transparent PNG, details image, stitch-out videos) and the same template tools with kind "embroidery" (blank hoops, tees, hoodies, totes, caps; designs are placed as images, never charted); detect_template_areas suggests areas without saving; update_template_crops / delete_template; Storage (Cloudflare R2) = list_stored_files, delete_stored_files; Bulk editor = bulk_edit_images, generate_listing_copy; PDF editor = edit_pdf.\nShortcuts: auto_create_listing runs idea → concept → artwork imageTask in one call and returns the create_pattern arguments to continue with. Any step works alone: create_pattern turns any image (path, URL or data URL) into a pattern; create_pdf, create_mockups, create_ai_photo, create_video and generate_seo each work on existing .stitch.json files.
-Bundles: plan_bundle_set → generate_artwork per design → create_pattern per design → export_listing with all pattern files (one PDF with every design, a bundle AI photo) or create_bundle_images for styled bundle listing photos.
+Bundles: plan_bundle_set → generate_artwork per design → create_pattern per design → export_listing with all pattern files (one PDF with every design, a bundle AI photo) or create_bundle_images for styled bundle listing photos. To package a set like the app's Pattern bundle page (buyer zips Etsy accepts, listing photos in order, SEO), call create_bundle_patterns (artworks → patterns, shared and per-design settings), edit what needs it, then package_pattern_bundle.
 Inspiration: analyze_inspiration reads a photo of designs you like and returns same-style piece formats and new design ideas (pass its format and the image to generate_artwork for a same-style piece).
 Images: this server never calls an image model (no OpenAI or Gemini image APIs), except recreate_artwork: to turn a reference image into the same design as plain transparent artwork (no cross stitches), call recreate_artwork; it generates the PNG itself with OPENAI_API_KEY. Images are needed in exactly 4 places: (1) single design artwork, (2) bundle design artworks, (3) the single-design AI listing photo (the ONE AI main template; every other single-design mockup, the videos and PDFs are made by the server), (4) bundle listing photos (create_bundle_images: cover, all designs, groups). Pass \`delivery\` by the user's preference, keeping it simple for them: if this request says how (e.g. "give me the prompts" or "generate them for me"), do exactly that without asking; else use the preference they already gave you in this conversation or your memory of them; only if you have neither, ask once ("Should I generate the images with my own image tool, or give you the prompts to generate yourself?") and reuse the answer for the rest of the job. delivery "agent": the tool returns imageTask(s) with the server's exact prompt, size and reference images; generate each with YOUR OWN image tool, passing the full prompt unchanged (never shorten or rewrite it) and the references in order, run the task's \`check\`, regenerate if it fails, then follow its \`then\` (artwork → create_pattern; listing photos → save_generated_image). delivery "prompts": the tool returns ONE text file with every prompt and its rules (designs: transparent PNG, square 1:1, cross-stitch friendly, numbered files, all in one zip; photos: plus a zip of the reference images to attach); give the user the file(s), and when they hand the images or zip back call import_designs, then create_pattern for each design (or save_generated_image for each photo). Bundle of N designs (2-30, e.g. "30 stamp designs of US cities"): plan_bundle_set with count N and the user's idea → generate_artwork with its artworkDesigns as designs (one call) → (images back) create_pattern for each → create_bundle_images → package_bundle. Artwork must be transparent; cross stitches in every photo must be clear, visible and look natural and real; the bundle cover text is Manrope Bold as in the layout reference.${HOSTED ? " Hosted: to pass a local image or zip to this server, PUT its raw bytes (at most 4.4 MB; convert images to JPEG, split big zips or send an https link) to this same MCP URL with the same token (e.g. curl -X PUT --data-binary @file -H 'Authorization: Bearer <token>' <mcp url>); the reply is { url }, which you pass as the image or zip." : ""}
 ${INSPIRATION}
@@ -759,8 +785,9 @@ export function createMcpServer() {
     templateRatios: { presets: Object.entries(TEMPLATE_RATIOS).map(([id, r]) => ({ id, ...r })), custom: "Any \"W:H\" between 1:5 and 5:1, rendered at `size` long edge (default 2000)." },
     templateKinds: TEMPLATE_KINDS, templatePlatforms: TEMPLATE_PLATFORMS, templatePlatformMainRatio: PLATFORM_MAIN_RATIO, templateAutoRatios: AUTO_RATIOS,
     bulkImageRatios: RATIOS.map(r => ({ id: r.id, label: r.label })),
-    editing: { coordinates: "1-based [column, row] from the chart's top left", paintOps: ["paint", "line", "rect", "fill", "recolor", "copy", "mirror"], refinementTools: ["set_stitch_type", "view_artwork", "pick_pattern_colors", "diagnose_pattern", "refine_pattern", "adjust_pattern_canvas", "edit_pattern", "paint_pattern", "resize_pattern", "find_threads", "view_pattern", "compare_to_source", "preview_pattern"], undo: "Use previousFile or an earlier file returned by a pattern tool. Edits save new versions unless saveAs explicitly overwrites.", mirrorDirections: MIRRORS.map(m => m.value), viewModes: ["blocks", "symbols", "stitches"], maxBrush: 25 },
+    editing: { coordinates: "1-based [column, row] from the chart's top left", paintOps: ["paint", "line", "rect", "fill", "recolor", "smooth", "text", "copy", "resize", "mirror"], borderStyles: CROSS_STYLES, textFonts: TEXT_FONTS.map(({ id, label }) => ({ id, label })), refinementTools: ["set_stitch_type", "view_artwork", "pick_pattern_colors", "diagnose_pattern", "refine_pattern", "adjust_pattern_canvas", "edit_pattern", "paint_pattern", "add_text", "set_border", "add_backstitch", "resize_pattern", "find_threads", "view_pattern", "compare_to_source", "preview_pattern"], undo: "Use previousFile or an earlier file returned by a pattern tool. Edits save new versions unless saveAs explicitly overwrites.", mirrorDirections: MIRRORS.map(m => m.value), viewModes: ["blocks", "symbols", "stitches"], maxBrush: 25 },
     bundleImages: "create_bundle_images plans up to 6 photos: 1 cover (2-4 oak frames above and below a sage band with \"N in 1\" and the bundle name), 2 every design in a gallery wall, 3-6 groups in square frames (4×4, 3×3, 2×2, 3×2…).",
+    patternBundle: { defaults: BUNDLE_DEFAULTS, orderDefaults: { ...ORDER_DEFAULTS, sampling: "auto" }, sizes: BUNDLE_SIZES.map(({ id, label }) => ({ id, label })), customSize: "custom-WxH in inches, e.g. custom-7x5" },
     stitchStyles: { options: STITCH_STYLES, default: DEFAULT_STITCH_STYLE, tools: [...STYLED_TOOLS], note: "Pass stitchStyle to any of these tools; it sets the look of stitches in its images." },
     fabricCounts: FABRICS,
     pdf: { defaults: DEFAULT_PDF_SETTINGS, chartPageChoices: [0, ...CHART_PAGE_CHOICES], variants: ["colour", "bw"] },
@@ -1021,6 +1048,9 @@ Fully transparent background: only the design itself is visible, centred, with n
     replaceThreads: z.array(z.object({ from: z.string(), to: z.string() })).optional().describe("Swap DMC code `from` for DMC code `to` everywhere."),
     removeIsolated: z.boolean().optional().describe("Give each isolated single stitch the most common colour around it."),
     mergeRareColors: z.number().int().min(1).max(500).optional().describe("Editor's \"Merge rare colours\": every thread with fewer stitches than this (e.g. 30) takes the closest remaining thread. Nothing is unstitched."),
+    colorDistance: z.enum(["oklab", "ciede2000", "bt709", "rgb"]).optional().describe("How mergeRareColors finds the closest thread. Default oklab."),
+    seoTitle: z.boolean().optional().describe("Editor's \"SEO title\": AI names the design and adds its size, e.g. \"Blue Hair Boy - 5x7\". Ignored when title is given."),
+    backstitch: z.object({ thread: z.string().optional().describe("DMC code for every line."), strands: z.number().int().min(1).max(6).optional(), remove: z.boolean().optional().describe("Take all backstitch off.") }).optional().describe("Change or remove existing backstitch without tracing again (add_backstitch traces)."),
     removeHalo: z.boolean().optional().describe("Clear the white/pale ring around the design's outline (light stitches between the outside fabric and a darker outline). Erases them; never recolour a halo, a pale thread still reads as a white outline."),
     testStitched: z.boolean().optional().describe("Mark the chart as test-stitched (proofed). Any edit clears it unless set."),
     pdfSettings: pdfShape,
@@ -1041,7 +1071,7 @@ Fully transparent background: only the design itself is visible, centred, with n
       }
     }
     let haloRemoved: number | undefined, merged: { from: string; to: string; stitches: number }[] | undefined;
-    if (a.mergeRareColors) { const r = mergeRareColors(p, a.mergeRareColors); p = { ...p, cells: r.cells }; merged = r.merged; }
+    if (a.mergeRareColors) { const r = mergeRareColors(p, a.mergeRareColors, a.colorDistance); p = { ...p, cells: r.cells }; merged = r.merged; }
     if (a.removeHalo) ({ pattern: p, removed: haloRemoved } = removeHalo(p));
     if (a.removeIsolated) {
       const cells = [...p.cells];
@@ -1054,6 +1084,16 @@ Fully transparent background: only the design itself is visible, centred, with n
         cells[i] = [...votes].sort((m, n) => n[1] - m[1])[0]?.[0] ?? -1;
       }
       p = { ...p, cells };
+    }
+    if (a.backstitch) {
+      if (!p.backstitch) throw new Error("This pattern has no backstitch. Trace it with add_backstitch.");
+      const { thread, strands, remove } = a.backstitch;
+      p = { ...p, backstitch: remove ? undefined : { ...p.backstitch, ...(thread ? { thread: dmcThread(thread) } : {}), ...(strands ? { strands } : {}) } };
+    }
+    if (a.seoTitle && !a.title) {
+      const title = pdfTitle(await aiName(p), p.canvas?.width ?? p.width, p.canvas?.height ?? p.height, (a.pdfSettings ?? p.pdfSettings)?.display);
+      if (!title) throw new Error("Naming failed. Please retry.");
+      p = { ...p, title };
     }
     p = validatePattern({ ...p, ...(a.title ? { title: a.title } : {}), ...(a.fabricCount ? { fabricCount: a.fabricCount } : {}), ...(a.strands ? { strands: a.strands } : {}), ...(a.notes !== undefined ? { notes: a.notes } : {}), ...(a.pdfSettings ? { pdfSettings: pdfSettingsFor(p, a.pdfSettings) } : {}), testStitched: a.testStitched ?? false });
     const file = await savePattern(p, a.saveAs ?? revisionFile(p, a.pattern, "edit"));
@@ -1088,7 +1128,7 @@ Fully transparent background: only the design itself is visible, centred, with n
     return ok({ area: r, chart: { width: p.width, height: p.height }, grid }, [await sharp(canvas.toBuffer("image/png")).flatten({ background: "#ffffff" }).png().toBuffer()]);
   });
 
-  tool(server, "paint_pattern", "Fine-tune a pattern stitch by stitch, like the editor's tools. `edits` run in order: paint (brush), line, rect, fill (flood fill), recolor (one or several threads to another, optionally inside an area), smooth (majority filter: removes speckle and evens fills in an area), text (crisp pixel-font lettering, replacing unreadable converted text), copy (copy/move a rectangle, optionally flipped) and mirror (copy one half onto the other). Coordinates are 1-based columns/rows (see view_pattern). thread is a DMC code, or null for blank fabric (erase). Saves a new file by default, so the original stays as it was.", {
+  tool(server, "paint_pattern", "Fine-tune a pattern stitch by stitch, like the editor's tools. `edits` run in order: paint (brush), line, rect, fill (flood fill), recolor (one or several threads to another, optionally inside an area), smooth (majority filter: removes speckle and evens fills in an area), text (crisp pixel-font lettering, replacing unreadable converted text), copy (copy/move a rectangle, optionally flipped), resize (scale a rectangle) and mirror (copy one half onto the other). Coordinates are 1-based columns/rows (see view_pattern). thread is a DMC code, or null for blank fabric (erase). Saves a new file by default, so the original stays as it was.", {
     pattern: z.string(),
     edits: z.array(z.discriminatedUnion("op", [
       z.object({ op: z.literal("paint"), thread: threadCode, points: z.array(point).min(1).max(20000), brush }),
@@ -1099,11 +1139,14 @@ Fully transparent background: only the design itself is visible, centred, with n
       z.object({ op: z.literal("smooth"), area: area.optional().describe("Default: the whole chart."), minSame: z.number().int().min(3).max(8).optional().describe("Neighbours (of 8) that must share a thread before a stitch takes it. 5 (default) removes speckle and ragged edges; 7 only fixes lone stitches; 3-4 flattens hard."), passes: z.number().int().min(1).max(5).optional(), keep: z.array(z.string()).optional().describe("DMC codes that never change: lettering, highlights, eyes, small accents.") }),
       z.object({ op: z.literal("text"), text: z.string().min(1).max(60), at: point.describe("Top-left square, or top-centre with align: center."), thread: z.string().describe("DMC code."), font: z.enum(["5x7", "3x5"]).optional().describe("5x7 (default): A-Z, a-z, 0-9, punctuation, ♥. 3x5: A-Z (lowercase as capitals), 0-9 and . - / # ! ? : , ' & ♥, for tight spots."), scale: z.number().int().min(1).max(6).optional().describe("Multiply letter size (2 = 10×14 per letter)."), align: z.enum(["left", "center"]).optional(), background: threadCode.optional().describe("Fill the text box with this thread first, to cover blurry converted lettering (null = blank fabric).") }),
       z.object({ op: z.literal("copy"), area, to: point.describe("Top-left square of the paste."), flip: z.enum(["horizontal", "vertical"]).optional(), move: z.boolean().optional().describe("Clear the original area (move instead of copy).") }),
+      z.object({ op: z.literal("resize"), area, scale: z.number().min(0.1).max(3).describe("1.5 = half as big again."), to: point.optional().describe("New top-left square. Default: around the area's centre.") }),
       z.object({ op: z.literal("mirror"), direction: z.enum(MIRRORS.map(m => m.value) as [MirrorDirection, ...MirrorDirection[]]), area: area.optional().describe("Default: the whole chart.") }),
     ])).min(1).max(500),
+    border: borderArg.describe("The border file set_border returned: keeps the border's squares untouched by these edits, as in the editor."),
     saveAs: z.string().optional().describe("Output .stitch.json (default: a new version beside the original). Pass the input path to overwrite."),
   }, async (a) => {
-    const before = await loadPattern(a.pattern), p = validatePattern(applyOps(before, a.edits as PatternOp[]));
+    const before = await loadPattern(a.pattern), border = a.border ? await loadBorder(a.border, before) : null, edited = applyOps(before, a.edits as PatternOp[]);
+    const p = validatePattern(border ? lockBorder(edited, border) : edited);
     const changed = p.cells.reduce((n, c, i) => n + (c === before.cells[i] ? 0 : 1), 0);
     const file = await savePattern(p, a.saveAs ?? revisionFile(p, a.pattern, "paint"));
     return patternResult(p, file, { previousFile: a.pattern, changedStitches: changed });
@@ -1363,6 +1406,7 @@ Fully transparent background: only the design itself is visible, centred, with n
   }, async (a, extra) => { progress(extra)("Rendering 9:16 video"); return ok({ file: await video(await loadPattern(a.pattern), outDir(a.pattern), true) }); });
 
   tool(server, "create_embroidery_media", "Listing media from a machine embroidery file (.jef, Janome): a 2000×2000 image of the sewn design, a transparent PNG of it (use as the design in embroidery mockup templates), a 2000×2000 details image (finished size, stitch count, thread list), and stitch-out videos where the design sews itself in machine order then holds (square 1080×1080 and 9:16 1080×1920, 11.5 s). Also returns the size, stitch count and threads. Videos need ffmpeg.", {
+    shop: shopArg,
     file: z.string().describe(".jef path, URL or data URL."), title: z.string().max(120).optional().describe("Design name (default: the file name)."),
     outputs: z.array(z.enum(["image", "transparent", "details", "squareVideo", "verticalVideo"])).min(1).max(5).default(["image", "transparent", "details", "squareVideo", "verticalVideo"]),
   }, async (a, extra) => {
@@ -1386,8 +1430,10 @@ Fully transparent background: only the design itself is visible, centred, with n
     patterns: z.array(z.string()).min(1).max(20), title: z.string().max(140).optional().describe("Listing name."),
     keywords: z.array(z.string()).default([]).describe("Extra keywords to add to the built-in library."),
   }, async (a, extra) => {
+    const patterns = await Promise.all(a.patterns.map(loadPattern));
+    if (!writesSeo(shopOf(patterns[0]))) throw new Error(NO_SEO);
     progress(extra)("Writing SEO");
-    return ok(await seo(await Promise.all(a.patterns.map(loadPattern)), outDir(a.patterns[0]), a));
+    return ok(await seo(patterns, outDir(a.patterns[0]), a));
   });
 
   tool(server, "generate_listing_copy", "Short listing title and description for any image (pattern preview, mockup or photo) within character ranges, like the bulk editor.", {
@@ -1412,7 +1458,8 @@ Fully transparent background: only the design itself is visible, centred, with n
     return ok({ ...plan, artworkDesigns, next: `generate_artwork with designs = artworkDesigns and title = "${plan.name}" (delivery by the user's preference).` });
   });
 
-  tool(server, "create_bundle_images", "The bundle listing photo set (up to 6 square images) for 2-30 designs, with fixed layouts: 1 cover = a row of 2-4 identical oak frames above and below a sage band reading \"N in 1\" and the bundle name; 2 = every design in an even gallery wall of identical portrait frames; 3-6 = groups in identical square frames (4×4, 3×3, 2×2, 3×2…), designs not shown yet first. Names the bundle when no title is given. Pick delivery by the user's preference (see delivery). \"agent\": one imageTask per photo (exact prompt, a layout reference with the real designs in place, and the designs in order); YOU generate each image with your own image tool, then save it with save_generated_image. \"prompts\": ONE text file with every photo prompt plus a zip of the reference images, for the user to generate elsewhere.", {
+  tool(server, "create_bundle_images", "The bundle listing photo set (up to 6 square images) for 2-30 designs, with fixed layouts: 1 cover = a row of 2-4 identical oak frames above and below a sage band (navy for Fable & Row) reading \"N in 1\" and the bundle name; 2 = every design in an even gallery wall of identical portrait frames; 3-6 = groups in identical square frames (4×4, 3×3, 2×2, 3×2…), designs not shown yet first. Names the bundle when no title is given. Pick delivery by the user's preference (see delivery). \"agent\": one imageTask per photo (exact prompt, a layout reference with the real designs in place, and the designs in order); YOU generate each image with your own image tool, then save it with save_generated_image. \"prompts\": ONE text file with every photo prompt plus a zip of the reference images, for the user to generate elsewhere.", {
+    shop: shopArg,
     delivery,
     designs: z.array(z.object({ pattern: z.string().optional(), image: z.string().optional(), name: z.string().optional() })).min(2).max(30),
     count: z.number().int().min(1).max(6).default(6).describe("Photos to plan, in order: cover, all designs, then groups."),
@@ -1438,15 +1485,19 @@ Fully transparent background: only the design itself is visible, centred, with n
     return ok({ title, imageTasks }, images);
   });
 
+  const bundleColors = z.number().int().min(1).max(150).describe("DMC colours. The page offers 6, 8, 12, 16, 24, 32, 46.");
+  const bundleSizeArg = z.string().refine(s => BUNDLE_SIZES.some(b => b.id === s) || (/^custom-\d+(\.\d+)?x\d+(\.\d+)?$/.test(s) && s.slice(7).split("x").every(n => +n >= 1 && +n <= 80)), "Unknown size.").describe(`Finished size on 14 count: ${BUNDLE_SIZES.map(b => `${b.id} (${b.label})`).join(", ")}, or custom-WxH in inches (1-80), e.g. custom-7x5.`);
   const bundleDesign = z.object({ pattern: z.string().optional(), image: z.string().optional(), name: z.string().optional() });
   tool(server, "generate_bundle_seo", "Etsy SEO for a bundle listing, like the Bundles page: title, a description that lists every design, and 13 tags, from 2-25 designs (pattern files or images).", {
+    shop: shopArg,
     designs: z.array(bundleDesign).min(2).max(25), title: z.string().max(140).default("").describe("Bundle name, if chosen."),
     notes: z.string().max(600).default("").describe("Shop notes, e.g. what the bundle includes."), keywords: z.array(z.string()).max(200).default([]),
     output: z.string().optional().describe("Folder for the SEO text file."),
   }, async (a, extra) => {
+    if (!writesSeo(brand().name)) throw new Error(NO_SEO);
     progress(extra)("Writing bundle SEO (1-3 minutes)");
-    const { previews, designs } = await bundleDesigns(a.designs, 512, 82);
-    const result = await api("bundle/seo", { title: a.title, designs, count: 1, layouts: [], headline: "", notes: a.notes, previews, keywords: mergeKeywords(DEFAULT_SEO_KEYWORDS, a.keywords) }) as SeoResult;
+    const { previews, designs, patterns } = await bundleDesigns(a.designs, 512, 82);
+    const result = await api("bundle/seo", { title: a.title, designs, facts: patterns.length === designs.length ? bundleFactsFor(patterns) : undefined, count: 1, layouts: [], headline: "", notes: a.notes, previews, keywords: mergeKeywords(DEFAULT_SEO_KEYWORDS, a.keywords) }) as SeoResult;
     const name = safeFilename(a.title || result.title), dir = a.output ? path.resolve(a.output) : a.designs[0].pattern ? outDir(a.designs[0].pattern) : designDir(a.title || result.title);
     return ok({ ...result, file: await save(path.join(dir, `${name}-bundle-etsy-seo.txt`), seoText(result)) });
   });
@@ -1497,6 +1548,150 @@ Fully transparent background: only the design itself is visible, centred, with n
     await pipeline(Readable.from(zipChunks(entries)), createWriteStream(zip));
     const heroFile = await save(path.join(dir, `${name}-hero${a.hero ? ext(a.hero, hero) : ".jpg"}`), hero);
     return ok({ zip, hero: heroFile, designs: a.designs.length, contents: entries.map(e => e.name) }, [await thumb(hero, 640)]);
+  });
+
+  tool(server, "set_border", "Editor's Border panel: add a border around a chart, change its style, width, colour or spacing, or take it off (style \"none\"). The chart grows by the border, so nothing is covered. Returns a `border` file: pass it back to change or remove this border later (hand edits inside it are kept), and to paint_pattern / add_text so they leave the border alone. Saves a new version.", {
+    pattern: z.string(),
+    style: z.enum(["none", ...CROSS_STYLES.map(s => s.id)] as [string, ...string[]]).describe(`none = remove. ${CROSS_STYLES.map(s => `${s.id}: ${s.blurb}`).join("; ")}.`),
+    width: z.number().int().min(1).max(20).default(1).describe("Band width in stitches."),
+    thread: z.string().default("310").describe("DMC code."),
+    space: z.boolean().default(false).describe("Leave space between the border and the design."),
+    border: borderArg.describe("The border already on this chart, to replace or remove. Left out: a border is added around everything."),
+    saveAs: z.string().optional().describe("Default: a new version beside the original."),
+  }, async (a) => {
+    let p = await loadPattern(a.pattern);
+    if (a.border) p = removeBorder(p, await loadBorder(a.border, p));
+    else if (a.style === "none") throw new Error("Pass the `border` file set_border returned, or go back to the version before the border.");
+    const made = a.style === "none" ? null : addBorder(p, a.style as CrossStyle, a.width, dmcThread(a.thread), a.space);
+    const next = validatePattern(made?.pattern ?? p), file = await savePattern(next, a.saveAs ?? revisionFile(next, a.pattern, "border"));
+    const border = made ? await save(`${file.replace(/\.stitch\.json$|\.json$/, "")}.border.json`, JSON.stringify(made.border)) : undefined;
+    return patternResult(next, file, { previousFile: a.pattern, border });
+  });
+
+  tool(server, "add_text", "Editor's Text tool: write text on a chart in one of the editor's fonts, at a corner, an edge centre, the middle or an exact square. Several lines with \\n. The design stays under the letters. Under 10 squares tall the crisp 5x7 pixel font is used, under 7 the 3x5 one (capitals). Saves a new version.", {
+    pattern: z.string(), text: z.string().min(1).max(200),
+    font: z.enum(TEXT_FONTS.map(f => f.id) as [string, ...string[]]).default("slab").describe(TEXT_FONTS.map(f => `${f.id}: ${f.label}`).join(", ")),
+    height: z.number().int().min(5).max(200).default(5).describe("Capital height in stitches. Editor sizes: 5, 7, 10, 14, 20, 30."),
+    thread: z.string().default("310").describe("DMC code."),
+    place: z.enum(["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right", "center"]).default("center"),
+    at: point.optional().describe("Exact top-left square instead of place."),
+    border: borderArg.describe("The border file set_border returned: text goes inside it (in the caption strip of stamp-caption) and never covers it."),
+    saveAs: z.string().optional().describe("Default: a new version beside the original."),
+  }, async (a) => {
+    const p = await loadPattern(a.pattern), border = a.border ? await loadBorder(a.border, p) : null, thread = dmcThread(a.thread);
+    const mask = await fontTextMask(a.text, TEXT_FONTS.find(f => f.id === a.font)!, { height: a.height, thickness: 50, letterSpacing: 0, lineSpacing: 2 });
+    if (!mask.width || !mask.mask.some(Boolean)) throw new Error("That text has no letters this font can draw.");
+    const found = p.palette.findIndex(t => t.code === a.thread && !t.half), palette = found < 0 ? [...p.palette, thread] : p.palette, color = found < 0 ? p.palette.length : found;
+    const clip = { w: mask.width, h: mask.height, cells: Array.from(mask.mask, b => (b ? color : -1)) }, [v, h] = a.place.split("-") as ["top" | "bottom", "left" | "center" | "right"];
+    const { left, top } = a.at ? { left: a.at[0] - 1, top: a.at[1] - 1 } : a.place === "center" ? { left: Math.floor((p.width - clip.w) / 2), top: Math.floor((p.height - clip.h) / 2) } : textSpot(p, clip, v, h, border);
+    if (left < 0 || top < 0 || left + clip.w > p.width || top + clip.h > p.height) throw new Error(`The text is ${clip.w} x ${clip.h} stitches and does not fit there on the ${p.width} x ${p.height} chart. Use a smaller height, more lines, or add room with adjust_pattern_canvas.`);
+    const written = { ...p, palette, cells: pasteClip(p.cells, p.width, p.height, clip, left, top, true), testStitched: false };
+    const next = validatePattern(border ? lockBorder(written, border) : written), file = await savePattern(next, a.saveAs ?? revisionFile(next, a.pattern, "text"));
+    return patternResult(next, file, { previousFile: a.pattern, textArea: { x: left + 1, y: top + 1, w: clip.w, h: clip.h } });
+  });
+
+  tool(server, "create_bundle_patterns", "Turn artworks into patterns with the exact settings and conversion of the app's Pattern bundle and Custom orders pages: one set of settings for all (defaults: the Pattern bundle page's), plus an own size or colour count per design. For a custom order pass that page's defaults, stitch_capabilities.patternBundle.orderDefaults. Also makes a numbered preview PNG of each. To rebuild a design with other settings, call it again with that artwork. Edit any result with the pattern tools (settingsUsed and source go into refine_pattern), then call package_pattern_bundle.", {
+    designs: z.array(z.object({
+      image: z.string().describe("Artwork path, URL or data URL."), name: z.string().trim().min(1).max(60).optional(),
+      size: bundleSizeArg.optional(), colors: bundleColors.optional(), widthStitches: z.number().int().min(12).max(MAX_WIDTH).optional().describe("Own width in stitches instead of a size; the height follows the artwork."),
+    })).min(1).max(25),
+    size: bundleSizeArg.default(BUNDLE_DEFAULTS.size), colors: bundleColors.default(BUNDLE_DEFAULTS.colors),
+    sampling: z.enum(["auto", "photo", "artwork"]).default(BUNDLE_DEFAULTS.sampling), colorDistance: z.enum(["oklab", "ciede2000", "bt709", "rgb"]).default("oklab"),
+    dithering: z.enum(["none", "classic", "floyd-steinberg", "atkinson", "jarvis", "stucki", "sierra"]).default("none"),
+    blendThreads: z.boolean().default(false).describe("\"Blend 2 threads (smoothest)\"."),
+    nameDesigns: z.boolean().default(false).describe("\"Name patterns\": AI names each design that has no name (default: the file name)."),
+    folder: z.string().max(120).default("bundle").describe("Folder name, e.g. the bundle name."),
+  }, async (a, extra) => {
+    const step = progress(extra), dir = path.join(OUT, "bundles", `${safeFilename(a.folder)}-patterns-${Date.now()}`), made: Record<string, unknown>[] = [], previews: Buffer[] = [];
+    for (const [i, d] of a.designs.entries()) {
+      step(`Pattern ${i + 1}/${a.designs.length}`);
+      try {
+        const bytes = await readSource(d.image), pixels = await pixelsFrom(bytes);
+        const settings: BundleSettings = { size: d.size ?? a.size, colors: d.colors ?? a.colors, width: d.widthStitches, sampling: a.sampling, colorDistance: a.colorDistance, dithering: a.dithering, blends: a.blendThreads, blendStrands: a.blendThreads };
+        const settingsUsed = bundleConversion(pixels, settings), fileName = /^(data:|https?:)/i.test(d.image) ? "" : path.basename(d.image).replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim().slice(0, 60);
+        const p = withDisplay(convertPixels(pixels, settingsUsed, d.name ?? (fileName || `Pattern ${i + 1}`)), settings);
+        if (a.nameDesigns && !d.name) p.title = await aiName(p);
+        const base = path.join(dir, `${String(i + 1).padStart(2, "0")}-${safeFilename(p.title)}`), preview = previewBytes(p);
+        const file = await savePattern(p, `${base}.stitch.json`);
+        previews.push(await thumb(preview, 320));
+        made.push({ name: p.title, file, preview: await save(`${base}.png`, preview), source: await save(`${base}-source.png`, await sharp(bytes).rotate().png().toBuffer()), settingsUsed, ...info(p) });
+      } catch (e) { made.push({ name: d.name ?? `Design ${i + 1}`, error: (e as Error).message }); }
+    }
+    if (made.every(m => m.error)) throw new Error(made.map(m => `${m.name}: ${m.error}`).join("\n"));
+    return ok({ patterns: made }, previews);
+  });
+
+  tool(server, "package_pattern_bundle", "Package a cross stitch bundle for Etsy exactly like the app's Pattern bundle page: buyer zips (colour and black & white PDF per design, split into 2 or more zips that each stay under Etsy's 20 MB), your finished photos in Etsy order (the cover gets the shop's heading and INSTANT PDF badge) followed by 5 infographics and the 1:1 video (every design, then one PDF scrolling past; needs ffmpeg), and the Etsy SEO text, all in one folder without subfolders. Deliver that folder as it is. Use package_bundle instead for one zip with everything in it.", {
+    shop: shopArg,
+    designs: z.array(z.object({ pattern: z.string().describe(".stitch.json path or URL"), name: z.string().trim().min(1).max(120).optional() })).min(2).max(25),
+    title: z.string().trim().max(140).default("").describe("Bundle name (written by AI when left out)."),
+    cover: z.string().optional().describe("Cover photo without text on it (path or URL). Left out: listing image 01 is missing."),
+    photos: z.array(z.string()).max(20).default([]).describe("Your other listing photos (paths or URLs), in listing order."),
+    coverText: z.string().max(200).optional().describe('Cover heading, "\\n" for a new line. Default: "N ● BUNDLE NAME" and "W X H STITCHES" below it ("UP TO" the largest when sizes differ).'),
+    nameDesigns: z.boolean().default(false).describe("AI names every design given without a name, as the page does (default: the pattern's own title)."),
+    include: z.array(z.enum(["zips", "photos", "infographics", "video", "seo"])).min(1).default(["zips", "photos", "infographics", "video", "seo"]).describe("What to make. [\"photos\"] = the page's Download cover images: quick, for checking the cover text and photo order. seo takes 1-3 minutes."),
+    keywords: z.array(z.string()).max(200).default([]), pdfSettings: pdfShape,
+  }, async (a, extra) => {
+    const step = progress(extra), numbered = (t: string, i: number) => `${String(i + 1).padStart(2, "0")} ${t}`;
+    const makes = (part: (typeof a.include)[number]) => a.include.includes(part);
+    const { previews, designs, patterns } = await bundleDesigns(a.designs, 512, 82), list = patterns.map(trimPattern);
+    // Photos first: a bad path fails before the slow PDFs and the paid AI calls.
+    const shop = brand().name, loaded: { img: Awaited<ReturnType<typeof loadImage>>; i: number }[] = [];
+    for (const [i, src] of [a.cover, ...a.photos].entries()) {
+      if (!src || !makes("photos")) continue;
+      loaded.push({ img: await loadImage(await sharp(await readSource(src)).rotate().png().toBuffer()), i });
+    }
+    if (a.nameDesigns) for (const [i, p] of list.entries()) {
+      if (a.designs[i].name) continue;
+      step(`Naming pattern ${i + 1}`);
+      list[i] = { ...p, title: designs[i].name = await aiName(p) };
+    }
+    const pdfFiles: ZipEntry[][] = [];
+    if (makes("zips")) for (const [i, p] of list.entries()) {
+      step(`PDFs ${i + 1}/${list.length}: ${p.title}`);
+      pdfFiles.push((["colour", "bw"] as const).map(variant => ({
+        name: pdfFilename({ title: numbered(p.title, i) }, variant),
+        data: new Uint8Array(createPatternPdf(p, { ...pdfSettingsFor(p, a.pdfSettings), chartMode: variant }, { title: p.title }).output("arraybuffer")),
+      })));
+    }
+    const zips = pdfFiles.length ? splitDeliverables(pdfFiles) : [], brief = { title: a.title, designs, count: 1, layouts: [], headline: "", notes: "" };
+    if (!brief.title) { step("Naming the bundle"); brief.title = (await api("bundle/name", brief)).name; }
+    const heading = typedHeading(a.coverText ?? coverHeading(list.length, brief.title, list)), photos: { name: string; data: Uint8Array }[] = [];
+    for (const { img, i } of loaded) {
+      step(`Listing photo ${i + 1}`);
+      const isCover = i === 0;
+      const canvas = renderTapestryHero(null, img as unknown as CanvasImageSource & { width: number; height: number }, 2000, !isCover, shop, heading, 4 / 3, photoRatio(img.width, img.height)) as unknown as Canvas;
+      photos.push({ name: `${listingPhotoName(i + 1, isCover ? "cover" : "photo")}.jpg`, data: await canvas.encode("jpeg", 92) });
+    }
+    const slug = safeFilename(brief.title), dir = path.join(OUT, "bundles", `${slug}-${Date.now()}`), notes: string[] = [];
+    const buyerZips = [];
+    for (const [i, entries] of zips.entries()) {
+      const data = await blobBytes(zipFiles(entries));
+      buyerZips.push({ file: await save(path.join(dir, `${slug}-part-${i + 1}-of-${zips.length}.zip`), data), megabytes: +(data.length / 1e6).toFixed(1), contents: entries.map(e => e.name) });
+    }
+    const listingImages = await Promise.all(photos.map(p => save(path.join(dir, p.name), p.data)));
+    if (makes("infographics")) { step("Infographics"); listingImages.push(...await mockups(list[0], dir, undefined, 2000, undefined, "bundle", a.photos.length + 2)); }
+    let video: string | undefined;
+    if (makes("video")) {
+      step("Video");
+      try {
+        const pdf = new Uint8Array(createPatternPdf(list[0], { ...pdfSettingsFor(list[0], a.pdfSettings), chartMode: "colour" }, { title: list[0].title }).output("arraybuffer"));
+        video = await pdfVideo(pdf, bundlePreview(list.map(bundleTile)), path.join(dir, `${listingPhotoName(a.photos.length + 2 + LISTING_PHOTO_ORDER.bundle.length, "video")}.mp4`), false, undefined, list.length);
+      } catch (e) { notes.push(`Video was left out: ${(e as Error).message}`); }
+    }
+    if (zips.length > ETSY_MAX_FILES) notes.push(`Etsy takes ${ETSY_MAX_FILES} files per listing, so ${zips.length} zips won't fit: use fewer or smaller designs.`);
+    if (!a.cover) notes.push("No cover photo given, so listing image 01 is missing.");
+    let seo: (SeoResult & { file: string }) | undefined;
+    if (makes("seo") && !writesSeo(shop)) notes.push(NO_SEO);
+    else if (makes("seo")) {
+      step("Writing bundle SEO (1-3 minutes)");
+      // The files above are still worth having without it.
+      try {
+        const result = await api("bundle/seo", { ...brief, previews, facts: bundleFactsFor(list), aiMockups: Boolean(a.cover), keywords: mergeKeywords(DEFAULT_SEO_KEYWORDS, a.keywords) }) as SeoResult;
+        seo = { ...result, file: await save(path.join(dir, `${slug}-etsy-seo.txt`), seoText(result)) };
+      } catch (e) { notes.push(`Etsy SEO was left out: ${(e as Error).message}`); }
+    }
+    return ok({ title: brief.title, ...(HOSTED ? {} : { folder: dir }), buyerZips, listingImages, video, seo, notes }, photos.length ? [await thumb(photos[0].data)] : []);
   });
 
   tool(server, "check_freshness", "The Ideas page's freshness check: which candidate ideas (or compositions) repeat an earlier design, judged by meaning, against everything this server generated before plus any designs you list.", {

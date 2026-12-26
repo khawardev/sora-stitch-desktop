@@ -218,8 +218,8 @@ const TREND_TAGS: [string, RegExp][] = [
 ];
 const TREND = new Set(TREND_TAGS.map(([t]) => t));
 const PROPER = ["Christmas", "Xmas", "Halloween", "Easter", "Thanksgiving", "Hanukkah", "Valentine", "Bigfoot", "Santa"];
-const properFix = (text: string) => PROPER.reduce((t, w) => t.replace(new RegExp(`\\b${w}\\b`, "gi"), w), text);
-const usSpelling = (text: string) => text.replace(/\b([Cc])olour/g, "$1olor").replace(/\b([Cc])entre/g, "$1enter").replace(/\b([Ff])avourite/g, "$1avorite").replace(/\b([Cc])osy\b/g, "$1ozy");
+export const properFix = (text: string) => PROPER.reduce((t, w) => t.replace(new RegExp(`\\b${w}\\b`, "gi"), w), text);
+export const usSpelling = (text: string) => text.replace(/\b([Cc])olour/g, "$1olor").replace(/\b([Cc])entre/g, "$1enter").replace(/\b([Ff])avourite/g, "$1avorite").replace(/\b([Cc])osy\b/g, "$1ozy");
 export const HELP_LINE = "If you have any trouble with the files, message me and I'll be happy to help.";
 // Etsy support (Dec 2026): say up front it is digital only, nothing physical; the code owns these lines, not the AI.
 export const DIGITAL_LINE = "Digital pattern only. No physical item included. Instant download: after purchase, open the files from your Etsy Purchases page, then print them or view them on a phone, tablet or computer.";

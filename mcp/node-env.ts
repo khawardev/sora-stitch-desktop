@@ -24,14 +24,15 @@ if (!inNext) {
   process.chdir(ROOT);
   if (existsSync(".env.local")) process.loadEnvFile(".env.local");
   const empty = pathToFileURL(path.join(ROOT, "lib/empty-module.ts")).href;
-  registerHooks({ resolve: (specifier, context, next) => (specifier === "server-only" ? { url: empty, shortCircuit: true } : next(specifier, context)) });
+  const stubs: Record<string, string> = { "server-only": empty, "next/font/google": pathToFileURL(path.join(ROOT, "mcp/next-fonts.ts")).href };
+  registerHooks({ resolve: (specifier, context, next) => (stubs[specifier] ? { url: stubs[specifier], shortCircuit: true } : next(specifier, context)) });
 }
 
 // stdout carries the MCP protocol only when running standalone; inside Next, logs stay where they are.
 if (!inNext) console.log = console.error;
 
 const g = globalThis as Record<string, unknown>;
-const canvasDocument = { createElement: (tag: string) => { if (tag !== "canvas") throw new Error(`No <${tag}> outside the browser.`); return createCanvas(1, 1); } };
+const canvasDocument = { createElement: (tag: string) => { if (tag !== "canvas") throw new Error(`No <${tag}> outside the browser.`); return createCanvas(1, 1); }, fonts: { load: async () => [] } };
 // Standalone, the whole process is the MCP server, so the canvas globals can be real globals. Inside Next (the hosted
 // /api/mcp route) the process also renders pages, and a global `document` makes Next and React think they are in a
 // browser and crash every page. There the globals exist only inside an MCP request (withCanvasGlobals).
@@ -49,10 +50,10 @@ GlobalFonts.registerFromPath(path.join(ROOT, "public/fonts/Manrope-Regular.ttf")
 GlobalFonts.registerFromPath(path.join(ROOT, "public/fonts/Manrope-Bold.ttf"), "Manrope");
 // The wordmark face, for listing infographic headings (same family name as the site CSS).
 GlobalFonts.registerFromPath(path.join(ROOT, "public/fonts/CormorantGaramond-Medium.ttf"), "Cormorant Garamond");
-// Fable & Row's look (brand.ts FABLE_THEME).
-GlobalFonts.registerFromPath(path.join(ROOT, "public/fonts/SourceSerif4Display-Semibold.ttf"), "Source Serif Display");
-GlobalFonts.registerFromPath(path.join(ROOT, "public/fonts/Lato-Regular.ttf"), "Lato");
-GlobalFonts.registerFromPath(path.join(ROOT, "public/fonts/Lato-Bold.ttf"), "Lato");
+// Fable & Row's look (brand.ts FABLE_THEME). This canvas ignores weight inside a family (the last file registered
+// answers all), so the bold cut has its own family.
+GlobalFonts.registerFromPath(path.join(ROOT, "public/fonts/InterTight-Bold.ttf"), "Inter Tight Heading");
+GlobalFonts.registerFromPath(path.join(ROOT, "public/fonts/InterTight-Medium.ttf"), "Inter Tight");
 
 // Exported so the hosted route re-installs it per request: on Vercel globalThis.fetch is swapped after module load,
 // which left fetch("/api/…") unpatched ("Failed to parse URL from /api/ideas").

@@ -5,18 +5,17 @@ import { CanvasToolbar, ToolLayout, ToolPanel, ToolSidebar, ToolWorkspace } from
 import { SideHandles, sideColumns, sideProps, useSidePanels } from "@/components/ui/side-panels";
 import { cn, choice } from "@/lib/utils";
 import { useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type ComponentProps } from "react";
-import Image from "next/image";
 import { getBrowserArtwork, saveBrowserArtwork, deleteBrowserArtwork } from "@/lib/artwork-browser";
 import { Maximize, Minimize, SelectArea as SquareDashedMousePointer, Eraser, Pipette, Redo as Redo2, FolderOpen, FileCode as FileJson, Hand, LockOpen, Ban } from "@/components/ui/icons";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, TextFont, Close as X, Download, Pencil, Layers, Lock, Palette, ImageAdd as ImagePlus, MagicWand, Plus, Refresh as RotateCcw, Spinner as LoaderCircle, Trash as Trash2, Undo as Undo2, Video } from "@/components/ui/icons";
+import { Check, ChevronDown, TextFont, Close as X, Download, Pencil, Lock, Palette, ImageAdd as ImagePlus, MagicWand, Refresh as RotateCcw, Spinner as LoaderCircle, Trash as Trash2, Undo as Undo2, Video } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { PENDING_PATTERN_KEY, SaveToAccount, readCloudId, writeCloudId } from "@/components/save-to-account";
 import { NativeSelect as Select } from "@/components/ui/native-select";
 import { MockupPanel } from "@/components/mockup-panel";
 import { AiPhotoPanel } from "@/components/ai-photo-panel";
 import { TemplateMockupPanel } from "@/components/template-mockups";
-import { IMAGE_ACCEPT, ImageDropzone } from "@/components/ui/image-dropzone";
-import { SeoPanel, keywordLibrary, loadSavedKeywords } from "@/components/seo-panel";
+import { ImageDropzone } from "@/components/ui/image-dropzone";
+import { SeoPanel, keywordLibrary, loadSavedKeywords, useWritesSeo } from "@/components/seo-panel";
 import { Input } from "@/components/ui/input";
 import { ElasticSlider } from "@/components/ui/elastic-slider";
 import { PdfOptions } from "./pdf-options";
@@ -29,7 +28,7 @@ import { ConversionCancelled, convertAsync } from "@/lib/convert-async";
 import { analyzeArtwork, convertWithinBudget, photoImportSettings, refinedSettings, stitchCount } from "@/lib/auto-refine";
 import { fabricCountsWith, flossCodes, isFabricCount, halfThread, hoopSpan, isolatedCells, mergeRareColors, setStitchType, threadKey, patternStats, resizePattern, safeFilename, stitchesForInches, threadChanges, trimPattern, validatePattern } from "@/lib/pattern";
 import { HOOP_PAD, frameFit, validatePdfSettings } from "@/lib/pdf-settings";
-import { announceDownload, downloadBlob, loadImage, readFile } from "@/lib/image";
+import { announceDownload, downloadBlob, downloadFolder, loadImage, readFile } from "@/lib/image";
 import { CANVAS_SURFACES, previewPng, type CanvasBackground, type ViewMode } from "@/lib/render";
 import { getStitchStyle, setStitchStyle, STITCH_STYLES, subscribeStitchStyle } from "@/lib/stitch-texture";
 import { fontTextMask, TEXT_FONTS } from "@/lib/text-fonts";
@@ -40,19 +39,14 @@ import { useSettingsHistory } from "@/hooks/use-settings-history";
 import { besideSelection, clearRect, copyRect, flipClip, pasteClip, scaleClip, type Clip, type Floating, type Rect } from "@/lib/selection";
 import { fromInches, toInches, measurementNumber, measurementLabel, type MeasurementUnit } from "@/lib/measurement";
 import { Tabs } from "@/components/ui/segmented";
-import { addBorder, CROSS_STYLES, hasBorder, lockBorder, removeBorder, type CrossBorder, type CrossStyle } from "@/lib/cross-border";
+import { addBorder, CROSS_STYLES, hasBorder, lockBorder, removeBorder, textSpot, type CrossBorder, type CrossStyle } from "@/lib/cross-border";
 import { BLACK, ThreadSwatches } from "./thread-swatches";
 import { Switch } from "@/components/ui/base/switch";
 
 const STORAGE_KEY = "little-stitch-project-v1";
 const SWAPS_KEY = "little-stitch-thread-swaps-v1";
 const BACKGROUND_KEY = "little-stitch-canvas-background-v1";
-// A listing holds several designs that export together: one colour PDF and one black & white PDF with every design.
-// The editor works on the active design; the others wait in the listing tray. Each design's artwork is kept in
-// browser image storage, so its size and colour settings still work after switching.
-const LISTING_KEY = "little-stitch-listing-v1";
 const SEO_KEY = "little-stitch-seo-v1";
-type ListingItem = { id: string; pattern: Pattern };
 // The Aida counts a project may use (validatePattern accepts the same list).
 const FABRIC_COUNTS = [11, 14, 16, 18, 20, 22, 25, 28, 32];
 // Stitches per inch: standard Aida from the suggestions, or any linen/evenweave count typed in (12.6). Commits on blur or
@@ -87,8 +81,7 @@ const OUTLINE_STRENGTH_PRESETS = [
   { label: "Max", value: 10 },
 ];
 
-const listingSourceId = (id: string) => `listing-source-${id}`;
-const designSignature = (designs: Pattern[], name: string) => `${name}::${designs.map(d => `${d.title}:${d.width}x${d.height}:${d.palette.length}`).join("|")}`;
+const designSignature = (p: Pattern, name: string) => `${name}::${p.title}:${p.width}x${p.height}:${p.palette.length}`;
 // Same-style artwork carries the size and colour count of the inspiration piece; other artwork opens at a small
 // starting size with automatic colours.
 // The shortcut modifier as the user's keyboard labels it.
@@ -98,22 +91,6 @@ function artworkSettings(artwork: { width?: unknown; colors?: unknown; mini?: un
   return { ...EDITOR_SETTINGS,
     width: fixed ? Math.max(12, Math.min(150, Number(artwork.width) || 40)) : Math.max(32, Math.min(64, Number(artwork.width) || 40)),
     colors: fixed ? Math.max(2, Math.min(30, Number(artwork.colors) || 8)) : Math.max(2, Math.min(8, Number(artwork.colors) || 6)) };
-}
-// A one-pixel-per-stitch image, scaled up in CSS: cheap enough to redraw on every edit.
-const thumbnails = new WeakMap<Pattern, string>();
-function thumbnail(p: Pattern) {
-  const cached = thumbnails.get(p);
-  if (cached) return cached;
-  const canvas = document.createElement("canvas");
-  canvas.width = p.width; canvas.height = p.height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return "";
-  const image = ctx.createImageData(p.width, p.height);
-  p.cells.forEach((c, i) => { if (c < 0) return; const rgb = p.palette[c].rgb; image.data.set([rgb[0], rgb[1], rgb[2], 255], i * 4); });
-  ctx.putImageData(image, 0, 0);
-  const url = canvas.toDataURL("image/png");
-  thumbnails.set(p, url);
-  return url;
 }
 const CANVAS_BACKGROUNDS: { id: CanvasBackground; label: string }[] = [
   { id: "white", label: "White" },
@@ -178,7 +155,6 @@ function historyReducer(state: History, action: Action): History {
     if (!state.present || !state.future.length) return state;
     return { present: keepBackstitch(state.future[0], state.present), past: [...state.past, state.present].slice(-40), future: state.future.slice(1) };
   }
-  // Switching listing designs starts a fresh history, so Undo never jumps to another design.
   // The canvas shows only the pattern area: no blank editing margin (old saved margins are trimmed off; the requested canvas stays).
   if (action.type === "clear") return { present: null, past: [], future: [] };
   if (action.type === "load") return { present: trimPattern(action.pattern), past: [], future: [] };
@@ -208,7 +184,7 @@ function BorderSwatch({ style }: { style: CrossStyle }) {
 }
 
 // Embeds the full editor (no site header, no saved project) in another page's dialog, e.g. the KDP book.
-export type StudioEmbed = { edited?: boolean; draft?: import("@/lib/kdp-project").KdpEditorDraft; onDraft?: (draft: import("@/lib/kdp-project").KdpEditorDraft) => void; pattern: Pattern; source: string; settings: ConversionSettings; onDone: (pattern: Pattern, settings: ConversionSettings, source: string) => void; onCancel: () => void };
+export type StudioEmbed = { into?: string; edited?: boolean; draft?: import("@/lib/kdp-project").KdpEditorDraft; onDraft?: (draft: import("@/lib/kdp-project").KdpEditorDraft) => void; pattern: Pattern; source: string; settings: ConversionSettings; onDone: (pattern: Pattern, settings: ConversionSettings, source: string) => void; onCancel: () => void };
 export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
   const [history, dispatch] = useReducer(historyReducer, { present: null, past: [], future: [] });
   const pattern = history.present;
@@ -239,7 +215,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     return () => window.removeEventListener("keydown", exit);
   }, [expanded]);
   const [busy, setBusy] = useState<string | null>(null);
-  // Decides the zip's photo set: custom-from-photo listings lead with the covers; otherwise one design = single, several = bundle.
+  // Decides the zip's photo set: custom-from-photo listings lead with the covers; otherwise single.
   // shortcut: the custom-listing checkbox was removed from Export; flip to true here (or restore the checkbox) to build custom-photo zips.
   const customListing = false as boolean;
   // Read by the window key handler, which is registered once.
@@ -301,15 +277,8 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
   // from the image, so painted stitches and colour changes survive. Repeated resizes start from the same base.
   const origin = useRef<{ cells: number[]; palette: Thread[]; base: Pattern | null } | null>(null);
   const pendingOrigin = useRef<Pattern | null | undefined>(undefined);
-  const [listing, setListing] = useState<ListingItem[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [listingTitle, setListingTitle] = useState("");
-  const activeIdRef = useRef(activeId);
-  useEffect(() => { activeIdRef.current = activeId; });
-  const designInput = useRef<HTMLInputElement>(null);
   const [seo, setSeo] = useState<{ signature: string; result: SeoResult } | null>(null);
-  // Select tool: the selected squares, and a copy lifted off them that floats until it is pasted. A floating copy
-  // survives switching designs, so a motif can be reused across a listing.
+  // Select tool: the selected squares, and a copy lifted off them that floats until it is pasted.
   const [selection, setSelection] = useState<Rect | null>(null);
   const [floating, setFloating] = useState<Floating | null>(null);
   // Text tool: its settings, and a counter that places a fresh copy after the last one was pasted.
@@ -387,13 +356,10 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     else if (Number(sizeInches.width) > 0) applyInches(Number(sizeInches.width), Number(sizeInches.height), count);
     else { updateMeta({ fabricCount: count }); }
   }
-  // Every design that exports together; the active one always reflects the live editor.
-  const designs = useMemo(() => (listing.length ? listing.map(item => (item.id === activeId && pattern ? pattern : item.pattern)) : pattern ? [pattern] : []), [listing, activeId, pattern]);
-  // What gets exported (PDFs, mockups, AI photos, video, preview): the designs without the editing margin.
-  const exportDesigns = useMemo(() => designs.map(trimPattern), [designs]);
-  const exportPattern = pattern ? exportDesigns[Math.max(0, listing.findIndex(item => item.id === activeId))] ?? null : null;
-  const exportName = (listing.length ? listingTitle.trim() || designs[0]?.title : pattern?.title) || "Cross stitch pattern";
-  const signature = designSignature(designs, exportName);
+  // What gets exported (PDFs, mockups, AI photos, video, preview): the design without the editing margin.
+  const exportPattern = useMemo(() => (pattern ? trimPattern(pattern) : null), [pattern]);
+  const exportName = pattern?.title || "Cross stitch pattern", withSeo = useWritesSeo(pattern?.pdfSettings);
+  const signature = pattern ? designSignature(pattern, exportName) : "";
   // Palette entries in use, most-stitched first, for the footer under the canvas.
   const usedThreads = useMemo(() => (pattern && stats ? pattern.palette.map((thread, index) => ({ thread, index, count: stats.counts[index] })).filter(t => t.count > 0).sort((a, b) => b.count - a.count) : []), [pattern, stats]);
   // DMC threads to buy (blends reuse them), matching the Thread colours setting; blends are extra chart symbols.
@@ -508,59 +474,11 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
           const project = validatePattern(raw);
           pendingOrigin.current = null;
           dispatch({ type: "replace", pattern: project });
-          setListing([]); setActiveId(null); setListingTitle("");
           setCloudId(typeof id === "string" ? id : null);
           setNotice(id ? `“${project.title}” opened from your account. Upload its artwork again if you want to regenerate it.` : `“${project.title}” opened in the editor.`);
           return;
         }
         setCloudIdState(readCloudId());
-        const pendingListing = sessionStorage.getItem("sorastitch-pending-listing");
-        if (pendingListing) {
-          setCloudId(null);
-          sessionStorage.removeItem("sorastitch-pending-listing");
-          const artworks = JSON.parse(pendingListing);
-          if (!Array.isArray(artworks) || !artworks.length || artworks.length > 20) throw new Error("Invalid listing selection.");
-          const items: ListingItem[] = [];
-          let first: { pixels: PixelBuffer; url: string; settings: ConversionSettings; blob: Blob } | null = null;
-          for (const artwork of artworks) {
-            let blob: Blob | undefined;
-            if (typeof artwork.browserId === "string") blob = (await getBrowserArtwork(artwork.browserId))?.blob;
-            else if (typeof artwork.url === "string" && /^\/api\/artwork\/[a-f0-9-]{36}$/.test(artwork.url)) blob = await fetch(artwork.url).then(r => (r.ok ? r.blob() : undefined));
-            if (!blob) continue;
-            if (cancelled) return;
-            const url = URL.createObjectURL(blob);
-            const pixels = await loadImage(url);
-            const nextSettings = artworkSettings(artwork);
-            const next = await convertAsync(pixels, nextSettings, String(artwork.title || "New design").slice(0, 120));
-            if (cancelled) { URL.revokeObjectURL(url); return; }
-            const id = crypto.randomUUID();
-            await saveArt({ id: listingSourceId(id), blob, title: next.title, width: next.width, colors: next.palette.length, createdAt: new Date().toISOString() }).catch(() => {});
-            items.push({ id, pattern: next });
-            if (!first) { first = { pixels, url, settings: nextSettings, blob }; generatedUrl = url; } else URL.revokeObjectURL(url);
-          }
-          if (!items.length || !first) throw new Error("These artworks are no longer in this browser. Upload your downloaded PNGs instead.");
-          const stored = localStorage.getItem(STORAGE_KEY);
-          if (stored) dispatch({ type: "replace", pattern: validatePattern(JSON.parse(stored)) });
-          await saveArt({ id: "editor-source", blob: first.blob, title: items[0].pattern.title, width: items[0].pattern.width, colors: items[0].pattern.palette.length, createdAt: new Date().toISOString() }).catch(() => {});
-          threadSwaps.current.clear();
-          storeSwaps(threadSwaps.current);
-          pendingOrigin.current = null;
-          dispatch({ type: "replace", pattern: items[0].pattern });
-          setListing(items); setActiveId(items[0].id); setListingTitle(items[0].pattern.title);
-          setSettings(first.settings);
-          pixelsRef.current = first.pixels;
-          setSource(first.url);
-          setSourceName(items[0].pattern.title);
-          setNotice(`${items.length} designs opened as one listing. Review each one in the listing tray before exporting.`);
-          return;
-        }
-        try {
-          const savedListing = JSON.parse(localStorage.getItem(LISTING_KEY) || "null");
-          if (savedListing && Array.isArray(savedListing.items) && savedListing.items.length && typeof savedListing.activeId === "string") {
-            const items: ListingItem[] = savedListing.items.map((item: ListingItem) => ({ id: String(item.id), pattern: validatePattern(item.pattern) }));
-            if (items.some(item => item.id === savedListing.activeId)) { setListing(items); setActiveId(savedListing.activeId); setListingTitle(String(savedListing.title || "")); }
-          }
-        } catch { /* a broken listing should not block the editor */ }
         const pending = sessionStorage.getItem("sorastitch-pending-artwork");
         if (pending) {
           setCloudId(null);
@@ -588,8 +506,6 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
           storeSwaps(threadSwaps.current);
           pendingOrigin.current = null;
           dispatch({ type: "replace", pattern: next });
-          // A single artwork opened from Ideas starts a fresh single-design project.
-          setListing([]); setActiveId(null); setListingTitle("");
           setSettings(nextSettings);
           pixelsRef.current = pixels;
           setSource(imageUrl);
@@ -676,20 +592,6 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, pattern, source, settings, history.past, history.future, tool, activeColor, brush, mode, grid, background, sizeInches, expanded, draftWidth, draftColors, selection, floating]);
 
-  // Remember the listing in this browser. The active design lives in the editor until another design is opened,
-  // so it is written from the live pattern.
-  useEffect(() => {
-    if (!ready) return;
-    const timer = setTimeout(() => {
-      try {
-        if (listing.length) lsSet(LISTING_KEY, JSON.stringify({ title: listingTitle, activeId, items: listing.map(item => (item.id === activeId && pattern ? { ...item, pattern } : item)) }));
-        else lsRemove(LISTING_KEY);
-      } catch { setError("Browser storage is full. Export this listing now to keep every design."); }
-    }, 600);
-    return () => clearTimeout(timer);
-    // The storage helpers only depend on `embed`, which is fixed for this editor instance.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, listing, activeId, listingTitle, pattern]);
   useEffect(() => {
     if (!ready) return;
     try { if (seo) lsSet(SEO_KEY, JSON.stringify(seo)); lsSet(SEO_KEYWORDS_KEY, JSON.stringify(savedKeywords)); } catch { /* SEO drafts are a convenience */ }
@@ -752,8 +654,6 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       const uploadSettings = converted.settings, next = converted.pattern;
       if(id!==operation.current)return;
       await saveArt({id:"editor-source",blob:file,title:next.title,width:next.width,colors:next.palette.length,createdAt:new Date().toISOString()}).catch(()=>{});
-      // In a listing, uploading replaces the active design's artwork.
-      if (activeIdRef.current) await saveArt({id:listingSourceId(activeIdRef.current),blob:file,title:next.title,width:next.width,colors:next.palette.length,createdAt:new Date().toISOString()}).catch(()=>{});
       pixelsRef.current = pixels;
       setSource(src);
       setSourceName(file.name);
@@ -771,7 +671,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     }
   }
 
-  // Back to a blank editor: default settings, no artwork, no chart. The current listing (if any) is left alone.
+  // Back to a blank editor: default settings, no artwork, no chart.
   function resetAll() {
     if (!window.confirm("Reset all settings and remove the image and chart? Download a project backup first if you want to keep it.")) return;
     ++operation.current; ++conversionSequence.current;
@@ -803,7 +703,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       setSettings(EDITOR_SETTINGS);
       const example=await convertAsync(pixels, EDITOR_SETTINGS, "Christmas Goose");
       const exampleBlob=await fetch("/example-goose.png").then(r=>r.blob());
-      for(const id of ["editor-source",...(activeIdRef.current?[listingSourceId(activeIdRef.current)]:[])])await saveArt({id,blob:exampleBlob,title:example.title,width:example.width,colors:example.palette.length,createdAt:new Date().toISOString()}).catch(()=>{});
+      await saveArt({id:"editor-source",blob:exampleBlob,title:example.title,width:example.width,colors:example.palette.length,createdAt:new Date().toISOString()}).catch(()=>{});
       threadSwaps.current.clear();
       storeSwaps(threadSwaps.current);
       replace(example, null);
@@ -914,7 +814,6 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       setViewKey(k => k + 1);
       setTool("pan");
       void deleteArt("editor-source").catch(()=>{});
-      if (activeIdRef.current) void deleteArt(listingSourceId(activeIdRef.current)).catch(()=>{});
       pixelsRef.current = null;
       setSource(null);
       setSourceName("");
@@ -933,20 +832,21 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     setNotice("Project backup ready. Keep this file to edit your pattern later.");
   }
 
-  async function listingPdf(variant: "colour" | "bw", summary = false) {
+  async function patternPdf(variant: "colour" | "bw", summary = false) {
+    if (!exportPattern) throw new Error("Upload artwork first.");
     const [{ createPatternPdf }, { DEFAULT_PDF_SETTINGS }] = await Promise.all([import("@/lib/pdf"), import("@/lib/pdf-settings")]);
-    return createPatternPdf(exportDesigns, { ...(pattern?.pdfSettings ?? DEFAULT_PDF_SETTINGS), chartMode: variant }, { title: exportName, summary }).output("blob");
+    return createPatternPdf(exportPattern, { ...(exportPattern.pdfSettings ?? DEFAULT_PDF_SETTINGS), chartMode: variant }, { title: exportName, summary }).output("blob");
   }
-  const listingReady = Boolean(stats?.total) && designs.every(d => d.cells.some(c => c >= 0));
+  const exportReady = Boolean(stats?.total);
 
   async function exportPdf(variant: "colour" | "bw" = "colour") {
-    if (!pattern || !listingReady) return;
+    if (!pattern || !exportReady) return;
     setBusy("Preparing PDF");
     setError("");
     try {
       const { pdfFilename } = await import("@/lib/pdf");
-      downloadBlob(await listingPdf(variant), pdfFilename({ title: exportName }, variant));
-      setNotice(designs.length > 1 ? `PDF ready with all ${designs.length} designs. Check your downloads.` : "PDF ready. Check your downloads for the charts and thread key.");
+      downloadBlob(await patternPdf(variant), pdfFilename({ title: exportName }, variant));
+      setNotice("PDF ready. Check your downloads for the charts and thread key.");
     } catch (e) {
       setError(message(e));
     } finally {
@@ -954,20 +854,19 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     }
   }
 
-  // The SEO model reads the colour PDF's cover and floss pages for every design; the chart grids add nothing for SEO
+  // The SEO model reads the colour PDF's cover and floss pages; the chart grids add nothing for SEO
   // and would make the upload many times larger.
   async function requestSeo(): Promise<SeoResult> {
+    if (!pattern) throw new Error("Upload artwork first.");
     const form = new FormData();
-    form.append("pdf", new File([await listingPdf("colour", true)], `${safeFilename(exportName)}.pdf`, { type: "application/pdf" }));
+    form.append("pdf", new File([await patternPdf("colour", true)], `${safeFilename(exportName)}.pdf`, { type: "application/pdf" }));
     form.append("keywords", JSON.stringify(keywordLibrary(savedKeywords)));
     form.append("title", exportName);
-    form.append("designs", String(designs.length));
-    // Single designs: the code writes the details block from these facts. Pattern Keeper is left out here: the editor
+    form.append("designs", "1");
+    // The code writes the details block from these facts. Pattern Keeper is left out here: the editor
     // does not run the pre-publish check, and the line may only appear when that check passed.
-    if (designs.length === 1) {
-      const ai = (await import("@/lib/ai-mockup")).aiMockupState();
-      form.append("facts", JSON.stringify(seoFactsFor({ ...designs[0], title: exportName }, { aiMockups: !customListing && !!ai.photo && !ai.photo.artwork && ai.photo.pattern === designs[0] })));
-    }
+    const ai = (await import("@/lib/ai-mockup")).aiMockupState();
+    form.append("facts", JSON.stringify(seoFactsFor({ ...pattern, title: exportName }, { aiMockups: !customListing && !!ai.photo && !ai.photo.artwork && ai.photo.pattern === exportPattern })));
     const response = await fetch("/api/seo", { method: "POST", body: form });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.title) throw new Error(data?.error || "SEO generation failed. Please retry.");
@@ -975,7 +874,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     return data;
   }
   async function generateSeo() {
-    if (!listingReady) return;
+    if (!exportReady) return;
     setSeoBusy(true); setError("");
     try { await requestSeo(); setNotice("SEO ready: title, description and 13 tags."); }
     catch (e) { setError(message(e)); }
@@ -984,19 +883,20 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
 
   // One zip with both PDFs, every listing mockup, the square video and the SEO text, so the browser makes a single download.
   async function exportAll() {
-    if (!pattern || !listingReady) return;
+    if (!exportPattern || !exportReady) return;
+    const design = exportPattern;
     setBusy("Preparing your files"); setError("");
-    // The zip always carries the SEO: written alongside the other files, retried, and the export fails without it.
-    const listingSeo = seo?.signature === signature ? Promise.resolve(seo.result) : (async () => {
+    // The zip always carries the SEO (Fable & Row has none): written alongside the other files, retried, and the export fails without it.
+    const listingSeo = !withSeo ? null : seo?.signature === signature ? Promise.resolve(seo.result) : (async () => {
       for (let attempt = 1; ; attempt++) {
         try { return await requestSeo(); }
-        catch (e) { if (attempt >= 3) throw new Error(`Etsy SEO could not be written, so no zip was made: ${message(e)}`); }
+        catch (e) { if (attempt >= 3) throw new Error(`Etsy SEO could not be written, so nothing was saved: ${message(e)}`); }
       }
     })();
-    listingSeo.catch(() => {}); // awaited before zipping; avoids an unhandled rejection while other files render
+    listingSeo?.catch(() => {}); // awaited before zipping; avoids an unhandled rejection while other files render
     try {
-      const [{ pdfFilename }, { CROSS_STITCH_MADE_BY_ME, firstPhotoSlot, LISTING_PHOTO_ORDER, listingPhotoName, loadMockupTextures, mockupJpeg, renderMockup }, { createPatternVideo }, { zipFiles }, { aiMockupState }] = await Promise.all([import("@/lib/pdf"), import("@/lib/mockup"), import("@/lib/pattern-video"), import("@/lib/zip"), import("@/lib/ai-mockup")]);
-      const kind = customListing ? "custom" : designs.length > 1 ? "bundle" : "single", order = LISTING_PHOTO_ORDER[kind], first = firstPhotoSlot(kind);
+      const [{ pdfFilename }, { CROSS_STITCH_MADE_BY_ME, firstPhotoSlot, LISTING_PHOTO_ORDER, listingPhotoName, loadMockupTextures, mockupJpeg, renderMockup }, { createPatternVideo }, { aiMockupState }] = await Promise.all([import("@/lib/pdf"), import("@/lib/mockup"), import("@/lib/pattern-video"), import("@/lib/ai-mockup")]);
+      const kind = customListing ? "custom" : "single", order = LISTING_PHOTO_ORDER[kind], first = firstPhotoSlot(kind);
       // The custom covers show the customer's photo (the image the chart came from), when there is one.
       const photo = kind === "custom" && source ? await new Promise<HTMLImageElement | undefined>(done => { const img = new window.Image(); img.onload = () => done(img); img.onerror = () => done(undefined); img.src = source; }) : undefined;
       await loadMockupTextures();
@@ -1004,124 +904,35 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       const add = async (filename: string, blob: Blob) => files.push({ name: filename, data: new Uint8Array(await blob.arrayBuffer()) });
       for (const variant of ["colour", "bw"] as const) {
         setBusy(`Preparing ${variant === "bw" ? "black & white" : "colour"} PDF`);
-        await add(pdfFilename({ title: exportName }, variant), await listingPdf(variant));
+        await add(pdfFilename({ title: exportName }, variant), await patternPdf(variant));
       }
-      // The stitched preview of every design (transparent PNG) sits at the top of the zip beside the PDFs.
-      for (const [i, design] of exportDesigns.entries()) {
-        await add(`${exportDesigns.length > 1 ? `${String(i + 1).padStart(2, "0")}-` : ""}${safeFilename(design.title)}-preview.png`, await (await fetch(previewPng(design))).blob());
-      }
+      // The stitched preview (transparent PNG) sits at the top of the zip beside the PDFs.
+      await add(`${safeFilename(design.title)}-preview.png`, await (await fetch(previewPng(design))).blob());
       // PDFs sit at the top of the zip; this listing's photos, video and SEO go together in one folder named after it.
       // Photos are numbered by Etsy slot (01 hero … 09 video) so they upload in order. No AI photo is generated here
       // (it costs a generation); the hero made in the AI photo panel goes in as 01 when it matches the chart.
-      // A multi-design listing gets one subfolder per design, and the bundle photo as the listing's 01.
       const listingFolder = `${name}-listing`, ai = aiMockupState();
       let heroNote = "";
       if (kind === "custom") { /* the covers lead a custom listing: no AI hero */ }
-      else if (designs.length > 1 && ai.bundle && ai.bundle.designs.length === exportDesigns.length && ai.bundle.designs.every((d, i) => d === exportDesigns[i])) await add(`${listingFolder}/${listingPhotoName(1, "hero-ai-photo")}.jpg`, ai.bundle.blob);
-      else if (designs.length === 1 && ai.photo && !ai.photo.artwork && ai.photo.pattern === exportDesigns[0]) await add(`${listingFolder}/${listingPhotoName(1, "hero-ai-photo")}.jpg`, ai.photo.blob);
+      else if (ai.photo && !ai.photo.artwork && ai.photo.pattern === design) await add(`${listingFolder}/${listingPhotoName(1, "hero-ai-photo")}.jpg`, ai.photo.blob);
       else heroNote = " Slot 01 (the AI hero) is missing: make it in the AI photo panel, then export again.";
-      for (const [designIndex, design] of exportDesigns.entries()) {
-        const label = designs.length > 1 ? `Design ${designIndex + 1}: ` : "";
-        const folder = designs.length > 1 ? `${listingFolder}/design-${designIndex + 1}-${safeFilename(design.title)}` : listingFolder;
-        for (const [index, scene] of order.entries()) {
-          setBusy(`${label}creating photo ${index + first}: ${scene}`);
-          await add(`${folder}/${listingPhotoName(index + first, scene)}.jpg`, await mockupJpeg(design, scene, 2000, s => renderMockup(design, scene, s, { photo })));
-        }
-        const { blob, extension } = await createPatternVideo(design, step => setBusy(`${label}${step}`));
-        await add(`${folder}/${listingPhotoName(order.length + first, "video")}.${extension}`, blob);
+      for (const [index, scene] of order.entries()) {
+        setBusy(`Creating photo ${index + first}: ${scene}`);
+        await add(`${listingFolder}/${listingPhotoName(index + first, scene)}.jpg`, await mockupJpeg(design, scene, 2000, s => renderMockup(design, scene, s, { photo })));
       }
+      const { blob, extension } = await createPatternVideo(design, setBusy);
+      await add(`${listingFolder}/${listingPhotoName(order.length + first, "video")}.${extension}`, blob);
       setBusy("Adding the made-by-me video");
       const clip = await fetch(CROSS_STITCH_MADE_BY_ME);
       if (!clip.ok) throw new Error("The made-by-me video could not be loaded. Reload the page and try again.");
       await add(`${listingFolder}/${listingPhotoName(order.length + first + 1, "made-by-me")}.mp4`, await clip.blob());
-      setBusy("Writing Etsy SEO");
-      await add(`${name}-etsy-seo.txt`, new Blob([seoText(await listingSeo)], { type: "text/plain" }));
-      downloadBlob(zipFiles(files), `${name}-all-files.zip`);
-      setNotice(`All files ready in one zip: colour and black & white PDFs${designs.length > 1 ? ` with ${designs.length} designs` : ""}, photos numbered by Etsy slot and the video in the ${name}-listing folder, plus the SEO text at the top level.${heroNote}`);
+      if (listingSeo) {
+        setBusy("Writing Etsy SEO");
+        await add(`${name}-etsy-seo.txt`, new Blob([seoText(await listingSeo)], { type: "text/plain" }));
+      }
+      await downloadFolder(files, `${name}-all-files`);
+      setNotice(`All files ready: colour and black & white PDFs, photos numbered by Etsy slot and the video in the ${name}-listing folder${listingSeo ? ", plus the SEO text at the top level" : ""}.${heroNote}`);
     } catch(e) { setError(message(e)); } finally { setBusy(null); }
-  }
-
-  async function switchDesign(id: string) {
-    if (busy || id === activeId) return;
-    const item = listing.find(i => i.id === id);
-    if (!item) return;
-    const op = ++operation.current;
-    ++conversionSequence.current;
-    setBusy("Opening design");
-    try {
-      if (pattern) setListing(items => items.map(i => (i.id === activeId ? { ...i, pattern } : i)));
-      pendingOrigin.current = null;
-      dispatch({ type: "load", pattern: item.pattern });
-      setActiveId(id);
-      setActiveColor(0); setThreadPicker(null); setTool("pan"); setViewKey(k => k + 1); setOutlineChange("");
-      threadSwaps.current.clear();
-      storeSwaps(threadSwaps.current);
-      if (source?.startsWith("blob:")) URL.revokeObjectURL(source);
-      const saved = await getBrowserArtwork(listingSourceId(id)).catch(() => undefined);
-      if (op !== operation.current) return;
-      if (saved) {
-        const url = URL.createObjectURL(saved.blob);
-        pixelsRef.current = await loadImage(url);
-        setSource(url); setSourceName(item.pattern.title);
-        await saveArt({ ...saved, id: "editor-source" }).catch(() => {});
-        setSettings(s => ({ ...s, width: item.pattern.width, colors: flossCodes(item.pattern).length }));
-      } else {
-        pixelsRef.current = null; setSource(null); setSourceName("");
-        void deleteArt("editor-source").catch(() => {});
-      }
-    } catch (e) { setError(message(e)); }
-    finally { if (op === operation.current) setBusy(null); }
-  }
-
-  // Adds uploaded artwork as new designs. A single-design project first becomes design 1 of the listing.
-  async function addDesigns(fileList: FileList) {
-    const chosen = Array.from(fileList).slice(0, 20);
-    if (!chosen.length || !pattern) return;
-    setBusy("Adding designs"); setError("");
-    try {
-      let items = listing, active = activeId;
-      if (!items.length) {
-        const id = crypto.randomUUID();
-        const current = await getBrowserArtwork("editor-source").catch(() => undefined);
-        if (current) await saveArt({ ...current, id: listingSourceId(id) }).catch(() => {});
-        items = [{ id, pattern }]; active = id;
-        setListingTitle(pattern.title);
-      }
-      const added: ListingItem[] = [];
-      for (const [index, file] of chosen.entries()) {
-        setBusy(`Adding design ${index + 1} of ${chosen.length}`);
-        const pixels = await loadImage(await readFile(file));
-        const next = await convertAsync(pixels, { ...photoImportSettings(pixels, settings), autoColors: false }, file.name.replace(/\.[^.]+$/, "").replace(/[-_]/g, " ").slice(0, 120));
-        const id = crypto.randomUUID();
-        await saveArt({ id: listingSourceId(id), blob: file, title: next.title, width: next.width, colors: next.palette.length, createdAt: new Date().toISOString() }).catch(() => {});
-        added.push({ id, pattern: { ...next, fabricCount: pattern.fabricCount, strands: pattern.strands, pdfSettings: pattern.pdfSettings } });
-      }
-      setListing([...items.map(i => (i.id === active ? { ...i, pattern } : i)), ...added]); setActiveId(active);
-      setNotice(`Added ${added.length} ${added.length === 1 ? "design" : "designs"}. Click each one in the listing tray to review it.`);
-    } catch (e) { if (!(e instanceof ConversionCancelled)) setError(message(e)); }
-    finally { setBusy(null); if (designInput.current) designInput.current.value = ""; }
-  }
-
-  async function removeDesign(id: string) {
-    if (busy) return;
-    const index = listing.findIndex(i => i.id === id);
-    if (index < 0) return;
-    const remaining = listing.filter(i => i.id !== id);
-    if (id === activeId && remaining.length) await switchDesign(remaining[Math.max(0, index - 1)].id);
-    void deleteArt(listingSourceId(id)).catch(() => {});
-    // One design left is an ordinary single-design project again.
-    if (remaining.length <= 1) { remaining.forEach(i => void deleteArt(listingSourceId(i.id)).catch(() => {})); setListing([]); setActiveId(null); setListingTitle(""); }
-    else setListing(remaining);
-  }
-
-  function moveDesign(id: string, step: -1 | 1) {
-    setListing(items => {
-      const from = items.findIndex(i => i.id === id), to = from + step;
-      if (from < 0 || to < 0 || to >= items.length) return items;
-      const next = [...items];
-      [next[from], next[to]] = [next[to], next[from]];
-      return next;
-    });
   }
 
   async function exportVideo(vertical = false) {
@@ -1255,15 +1066,11 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     setFloating({ clip, source: from.source, scale, cut: from.cut, overlay: true, left: from.left + Math.round((from.clip.w - clip.w) / 2), top: from.top + Math.round((from.clip.h - clip.h) / 2) });
     if (!floating) setNotice(`Resizing. Use − / + to set the size, drag it into place, then press Enter or Paste.`);
   }
-  // Text tool: pastes the text straight into a corner or edge centre, inside the border if there is one (Stamp + caption:
-  // the bottom row is centred in the caption strip). Space from the edge: about 7% of the chart, at least 3 squares.
+  // Text tool: pastes the text straight into a corner or edge centre.
   function placeText(v: "top" | "bottom", h: "left" | "center" | "right") {
     if (!pattern || !floating?.overlay) return;
-    const { clip } = floating, W = pattern.width, H = pattern.height, on = border && hasBorder(pattern, border) ? border : null, g = on?.grow ?? 0;
-    const pad = Math.max(3, Math.round(Math.min(W - 2 * g, H - 2 * g) * 0.07));
-    const left = h === "left" ? g + pad : h === "right" ? W - g - pad - clip.w : Math.floor((W - clip.w) / 2);
-    const top = v === "top" ? g + pad : on?.extra ? H - g - on.extra + Math.floor((on.extra - clip.h) / 2) : H - g - pad - clip.h;
-    commitCells(pasteClip(pattern.cells, W, H, clip, Math.max(0, left), Math.max(0, top), true));
+    const { clip } = floating, { left, top } = textSpot(pattern, clip, v, h, border);
+    commitCells(pasteClip(pattern.cells, pattern.width, pattern.height, clip, left, top, true));
     setFloating(null);
     setNotice(`Text placed ${v} ${h === "center" ? "centre" : h}. Undo removes it.`);
   }
@@ -1334,7 +1141,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     if (!pattern) return;
     setTitleBusy(true); setError("");
     try {
-      let subject = seo && seo.signature === signature && designs.length === 1 ? seoSubject(seo.result.title) : "";
+      let subject = seo && seo.signature === signature ? seoSubject(seo.result.title) : "";
       if (!subject) {
         const img = document.createElement("img"); img.src = previewPng(pattern); await img.decode();
         const scale = Math.min(1, 512 / Math.max(img.width, img.height)), canvas = document.createElement("canvas");
@@ -1363,7 +1170,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       </a>
       {embed && !expanded ? (
         <header ref={headerRef} data-drag data-traffic className="flex items-center justify-between gap-4 px-6 py-3">
-          <div className="min-w-0"><strong>Edit pattern</strong><span className="text-base text-muted-foreground"> · changes go into your KDP book when you press Done</span></div>
+          <div className="min-w-0"><strong>Edit pattern</strong><span className="text-base text-muted-foreground"> · changes go into your {embed.into ?? "KDP book"} when you press Done</span></div>
           <div className="flex gap-2">
             <Button variant="outline" onClick={embed.onCancel}>Cancel</Button>
             <Button disabled={!pattern || Boolean(processing)} onClick={() => pattern && embed.onDone(trimPattern(pattern), settings, source ?? embed.source)}><Check />Done</Button>
@@ -1374,7 +1181,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
         <ToolSidebar aria-label="Artwork and pattern settings" hidden={expanded} {...sideProps(panels, "left")}>
           <ToolPanel title="Pattern name" meta={<><Button variant="ghost" size="sm" onClick={() => void fixTitle()} disabled={!pattern || titleBusy || Boolean(processing)} title="Short SEO name plus frame size for the PDFs, e.g. Blue Hair Boy - 5x7">
                 {titleBusy ? <LoaderCircle size={14} className="animate-spin" /> : <MagicWand size={14} />} SEO title
-              </Button><Button variant="ghost" size="sm" onClick={resetAll} disabled={Boolean(processing) || listing.length > 0} title={listing.length ? "Reset is for single patterns, not listings" : "Reset all settings and remove the image"}>
+              </Button><Button variant="ghost" size="sm" onClick={resetAll} disabled={Boolean(processing)} title="Reset all settings and remove the image">
                 <RotateCcw size={14} /> Reset
               </Button></>}>
             
@@ -1386,13 +1193,6 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
               disabled={!pattern}
               onChange={e => updateMeta({ title: e.target.value })}
             />
-            {listing.length ? (
-              <>
-                <label className="mt-3.5 mb-1.5 block text-sm font-medium mt-4 block" htmlFor="listing-title">Listing name</label>
-                <Input id="listing-title" maxLength={120} placeholder="Name this listing…" value={listingTitle} onChange={e => setListingTitle(e.target.value)} />
-                <p className="text-sm font-normal text-muted-foreground">Used for PDF and zip filenames.</p>
-              </>
-            ) : null}
           </ToolPanel>
           <ToolPanel title="Your artwork">
             
@@ -1954,16 +1754,16 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
                 </div>
           </ToolPanel>
           <ToolPanel title="Export">
-            <p className="text-base text-muted-foreground">{customListing ? "Zip photos: the 3 covers, mockups, infographics and the custom order guide." : designs.length > 1 ? "Zip photos: bundle AI photo, mockups, infographics and the one-zip order guide." : "Zip photos: AI hero, mockups, infographics and the instant-download order guide."}</p>
-            <Button fullWidth disabled={!listingReady || Boolean(processing)} onClick={exportAll}>
+            <p className="text-base text-muted-foreground">{customListing ? "Photos included: the 3 covers, mockups, infographics and the custom order guide." : "Photos included: AI hero, mockups, infographics and the instant-download order guide."}</p>
+            <Button fullWidth disabled={!exportReady || Boolean(processing)} onClick={exportAll}>
               <Download />
-              Download everything (.zip)
+              Download everything
             </Button>
-            <Button variant="outline" fullWidth disabled={!listingReady || Boolean(processing)} onClick={() => exportPdf("colour")}>
+            <Button variant="outline" fullWidth disabled={!exportReady || Boolean(processing)} onClick={() => exportPdf("colour")}>
               <Download />
               Download colour PDF
             </Button>
-            <Button variant="outline" fullWidth disabled={!listingReady || Boolean(processing)} onClick={() => exportPdf("bw")}>
+            <Button variant="outline" fullWidth disabled={!exportReady || Boolean(processing)} onClick={() => exportPdf("bw")}>
               <Download />
               Download black & white PDF
             </Button>
@@ -1980,8 +1780,8 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
             </Button>
             <Disclosure variant="inline" summary="Listing tools">
               <div className="flex flex-col gap-4 pt-5">
-            <SeoPanel intro="Title, description and 13 tags." seo={seo?.result ?? null} stale={Boolean(seo && seo.signature !== signature)} busy={seoBusy} disabled={!listingReady || Boolean(processing)} filename={`${safeFilename(exportName)}-etsy-seo.txt`} saved={savedKeywords} onSavedChange={setSavedKeywords} onGenerate={() => void generateSeo()} />
-            <AiPhotoPanel pattern={exportPattern && stats?.total ? exportPattern : null} designs={exportDesigns} disabled={Boolean(processing)} onError={setError} />
+            {withSeo ? <SeoPanel intro="Title, description and 13 tags." seo={seo?.result ?? null} stale={Boolean(seo && seo.signature !== signature)} busy={seoBusy} disabled={!exportReady || Boolean(processing)} filename={`${safeFilename(exportName)}-etsy-seo.txt`} saved={savedKeywords} onSavedChange={setSavedKeywords} onGenerate={() => void generateSeo()} /> : null}
+            <AiPhotoPanel pattern={exportPattern && stats?.total ? exportPattern : null} disabled={Boolean(processing)} onError={setError} />
             {exportPattern && stats?.total ? <MockupPanel pattern={exportPattern} source={source} disabled={Boolean(processing)} onError={setError} /> : null}
             {exportPattern && stats?.total ? <TemplateMockupPanel designs={[exportPattern]} disabled={Boolean(processing)} onError={setError} /> : null}
               </div>
@@ -2121,39 +1921,6 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
             </ToolPanel>
           ) : null}
           {pattern ? <BackstitchPanel value={pattern.backstitch} onChange={b => updateMeta({ backstitch: b })} disabled={Boolean(processing)} canTrace={Boolean(source)} /> : null}
-          <ToolPanel title="Listing">
-            <div className="flex min-w-0 flex-col gap-3" aria-label="Listing designs">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="inline-flex items-center gap-2 text-base font-medium text-primary"><Layers size={16} />{listing.length ? `Listing · ${listing.length} designs` : "Single design"}</span>
-                <Button variant="outline" size="sm" disabled={!pattern || Boolean(processing)} onClick={() => designInput.current?.click()}><Plus />Add designs</Button>
-                <input ref={designInput} type="file" multiple accept={IMAGE_ACCEPT} className="sr-only" aria-label="Add design images" onChange={e => { if (e.target.files?.length) void addDesigns(e.target.files); }} />
-              </div>
-              {listing.length ? (
-                <ol className="flex gap-2 overflow-x-auto pb-1">
-                  {listing.map((item, index) => {
-                    const design = item.id === activeId && pattern ? pattern : item.pattern;
-                    const active = item.id === activeId;
-                    return (
-                      <li key={item.id} className={`flex w-48 shrink-0 flex-col gap-1 rounded-lg border bg-background p-2 ${choice(active)}`}>
-                        <button type="button" className="flex min-w-0 items-center gap-2 text-left" disabled={Boolean(processing)} aria-current={active} onClick={() => void switchDesign(item.id)} title={active ? "Editing this design" : "Edit this design"}>
-                          <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-md bg-accent"><Image src={thumbnail(design)} alt="" width={design.width} height={design.height} className="max-h-full max-w-full [image-rendering:pixelated]" unoptimized /></span>
-                          <span className="flex min-w-0 flex-col">
-                            <span className="truncate text-base font-medium">{index + 1}. {design.title || "Untitled"}</span>
-                            <span className="text-base text-muted-foreground">{design.width} × {design.height}</span>
-                          </span>
-                        </button>
-                        <span className="flex justify-end">
-                          <Button variant="ghost" size="icon-sm" aria-label={`Move ${design.title} earlier`} disabled={Boolean(processing) || index === 0} onClick={() => moveDesign(item.id, -1)}><ChevronLeft /></Button>
-                          <Button variant="ghost" size="icon-sm" aria-label={`Move ${design.title} later`} disabled={Boolean(processing) || index === listing.length - 1} onClick={() => moveDesign(item.id, 1)}><ChevronRight /></Button>
-                          <Button variant="destructive-ghost" size="icon-sm" aria-label={`Remove ${design.title} from the listing`} disabled={Boolean(processing)} onClick={() => void removeDesign(item.id)}><Trash2 /></Button>
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ol>
-              ) : null}
-            </div>
-          </ToolPanel>
         </ToolSidebar>
       </ToolLayout>
     </div>

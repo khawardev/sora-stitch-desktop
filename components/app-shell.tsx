@@ -8,9 +8,9 @@ import { ImageModelMenu } from "@/components/image-model-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Monitor, Moon, NavAiPhotos, NavDownload, NavHome, NavInspiration, NavMockups, NavOwnIdea, NavPatterns, NavSettings, NavShop, NavSurprise, Plus, Refresh, Search, SidebarToggle, Sun, type Icon } from "@/components/ui/icons";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Monitor, Moon, NavAiPhotos, NavBundles, NavDownload, NavEditor, NavFiles, NavHome, NavInspiration, NavMockups, NavOwnIdea, NavPatterns, NavSettings, NavShop, NavSurprise, Plus, Refresh, Search, SidebarToggle, Sun, type Icon } from "@/components/ui/icons";
 import { saveAccount } from "@/lib/account-client";
-import { DEFAULT_BRAND, setBrandSource } from "@/lib/brand";
+import { brand, builtInShop, DEFAULT_BRAND, setBrandSource, SHOPS } from "@/lib/brand";
 import { TOOLS, type ToolGroup } from "@/lib/navigation";
 import { useUpdates } from "@/lib/use-updates";
 import { cn } from "@/lib/utils";
@@ -22,7 +22,7 @@ export type ShellUser = { name: string; shopName?: string | null; shopUrl?: stri
 const SIDEBAR_KEY = "sorastitch-sidebar", OPEN_KEY = "sorastitch-sidebar-open";
 const GROUPS: ToolGroup[] = ["Create", "Sell"];
 // Sub-page icons. Row icons are Hugeicons stroke, duotone on the current row.
-const TAB_ICONS: Record<string, Icon> = { generate: NavSurprise, own: NavOwnIdea, inspiration: NavInspiration, ai: NavAiPhotos, mockups: NavMockups, files: NavDownload };
+const TAB_ICONS: Record<string, Icon> = { single: NavEditor, bundle: NavBundles, custom: NavFiles, generate: NavSurprise, own: NavOwnIdea, inspiration: NavInspiration, ai: NavAiPhotos, mockups: NavMockups, files: NavDownload };
 const Glyph = ({ icon: I, on }: { icon: Icon; on?: boolean }) =>
   <I size={18} duotone={on} aria-hidden className={cn("flex-none", on ? "text-foreground" : "text-muted-foreground group-hover/row:text-foreground")} />;
 const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(`${href}/`);
@@ -226,7 +226,7 @@ function savedShops(user: ShellUser): Shop[] {
   try { const parsed = JSON.parse(user.shops || "[]"); if (Array.isArray(parsed)) list = parsed.filter(s => typeof s?.name === "string"); } catch {}
   // A shop set before the switcher existed (Settings → Branding) still shows up.
   if (user.shopName && !list.some(s => s.name === user.shopName)) list.push({ name: user.shopName, url: user.shopUrl ?? "" });
-  return list;
+  return list.filter(s => !builtInShop(s.name));
 }
 
 // Active shop for PDF / graphic branding: pick a saved shop or add a new one.
@@ -234,7 +234,7 @@ function ShopSwitcher({ user }: { user: ShellUser }) {
   const router = useRouter();
   const [open, setOpen] = useState(false), [pending, setPending] = useState(false), [error, setError] = useState("");
   const shops = savedShops(user);
-  const active = user.shopName || DEFAULT_BRAND.name;
+  const active = brand({ shopName: user.shopName || DEFAULT_BRAND.name }).name;
   async function save(fields: { shopName: string; shopUrl: string; shops?: string }) {
     setPending(true); setError("");
     try {
@@ -252,7 +252,8 @@ function ShopSwitcher({ user }: { user: ShellUser }) {
     const next = [...shops.filter(s => s.name !== name), { name, url }];
     save({ shopName: name, shopUrl: url, shops: JSON.stringify(next) });
   }
-  const pick = (shop: Shop | null) => save({ shopName: shop?.name ?? "", shopUrl: shop?.url ?? "" });
+  // SoraStitch is saved as no shop at all, like a blank Settings → Branding form.
+  const pick = (shop: Shop) => save(shop === DEFAULT_BRAND ? { shopName: "", shopUrl: "" } : { shopName: shop.name, shopUrl: shop.url });
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger render={<Button variant="nav" className="w-full" aria-label={`Shop: ${active}`} />}>
@@ -260,13 +261,13 @@ function ShopSwitcher({ user }: { user: ShellUser }) {
       </PopoverTrigger>
       <PopoverContent align="start" side="top">
         <div className="grid gap-0.5">
-          {[null, ...shops].map(shop => {
-            const name = shop?.name ?? DEFAULT_BRAND.name, current = shop ? shop.name === user.shopName : !user.shopName;
+          {[...SHOPS, ...shops].map(shop => {
+            const current = shop.name === active;
             return (
-              <Button key={name + (shop ? "" : ":default")} variant="ghost" className="h-auto justify-start py-1.5" disabled={pending} onClick={() => pick(shop)} aria-pressed={current}>
+              <Button key={shop.name} variant="ghost" className="h-auto justify-start py-1.5" disabled={pending} onClick={() => pick(shop)} aria-pressed={current}>
                 <span className="grid min-w-0 flex-1 text-left">
-                  <span className="truncate font-medium text-foreground">{name}</span>
-                  <span className="truncate text-xs text-muted-foreground">{shop ? shop.url || "No link" : DEFAULT_BRAND.url}</span>
+                  <span className="truncate font-medium text-foreground">{shop.name}</span>
+                  <span className="truncate text-xs text-muted-foreground">{shop.url || "No link"}</span>
                 </span>
                 {current ? <Check /> : null}
               </Button>

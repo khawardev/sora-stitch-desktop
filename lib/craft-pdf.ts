@@ -2,7 +2,7 @@ import { jsPDF } from "jspdf";
 import { MANROPE_BOLD, MANROPE_REGULAR } from "./fonts-manrope";
 import { CORMORANT_MEDIUM } from "./fonts-cormorant";
 import { brand as shopBrand, brandLabel, copyrightLine, rgbOf, themeFor } from "./brand";
-import { FABLE_SERIF, LATO_BOLD, LATO_REGULAR } from "./fonts-fable";
+import { INTER_TIGHT_BOLD, INTER_TIGHT_MEDIUM } from "./fonts-fable";
 import { drawPdfSymbol } from "./pdf-symbols";
 
 // Shared page kit for the crochet PDFs (filet and tapestry), in the same infographic look as the cross-stitch PDF:
@@ -27,17 +27,17 @@ export type Col = { title: string; w: number; align?: Align };
 export function createKit({ paper, title, subject, studio }: { paper: Paper; title: string; subject: string; studio: string }) {
   const doc = new jsPDF({ unit: "mm", format: paper, compress: true });
   doc.setProperties({ title: plain(title), subject, creator: studio, author: studio });
-  // The shop's look (brand.ts): Fable & Row's faces fill the same family slots ("Manrope" = sans, "Cormorant" = serif).
-  const look = themeFor(studio), fable = look.id === "fable";
-  doc.addFileToVFS("Manrope-Regular.ttf", fable ? LATO_REGULAR : MANROPE_REGULAR); doc.addFont("Manrope-Regular.ttf", "Manrope", "normal");
-  doc.addFileToVFS("Manrope-Bold.ttf", fable ? LATO_BOLD : MANROPE_BOLD); doc.addFont("Manrope-Bold.ttf", "Manrope", "bold");
-  doc.addFileToVFS("Cormorant-Medium.ttf", fable ? FABLE_SERIF : CORMORANT_MEDIUM); doc.addFont("Cormorant-Medium.ttf", "Cormorant", "normal");
+  // The shop's look (brand.ts): Fable & Row's Inter Tight fills the same family slots ("Manrope" = sans, "Cormorant" = serif).
+  const look = themeFor(studio), fable = look.id === "fable", ink = fable ? rgbOf(look.ink) : INK, headInk = fable ? ink : WHITE, mark = look.wordmark ?? studio;
+  doc.addFileToVFS("Manrope-Regular.ttf", fable ? INTER_TIGHT_MEDIUM : MANROPE_REGULAR); doc.addFont("Manrope-Regular.ttf", "Manrope", "normal");
+  doc.addFileToVFS("Manrope-Bold.ttf", fable ? INTER_TIGHT_BOLD : MANROPE_BOLD); doc.addFont("Manrope-Bold.ttf", "Manrope", "bold");
+  doc.addFileToVFS("Cormorant-Medium.ttf", fable ? INTER_TIGHT_BOLD : CORMORANT_MEDIUM); doc.addFont("Cormorant-Medium.ttf", "Cormorant", "normal");
   const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 14, CW = W - 2 * M;
   const setFont = (font: Font, bold: boolean, size: number) => {
     if (font === "serif") doc.setFont("Cormorant", "normal"); else if (font === "mono") doc.setFont("courier", bold ? "bold" : "normal"); else doc.setFont("Manrope", bold ? "bold" : "normal");
     doc.setFontSize(size);
   };
-  const text = (t: string, x: number, y: number, { size = 9, font = "sans" as Font, bold = false, color = INK as RGB, align = "left" as Align, charSpace = 0 } = {}) => {
+  const text = (t: string, x: number, y: number, { size = 9, font = "sans" as Font, bold = false, color = ink as RGB, align = "left" as Align, charSpace = 0 } = {}) => {
     setFont(font, bold, size); doc.setTextColor(...color);
     const s = plain(t);
     // jsPDF centres/right-aligns without charSpace, so tracked text is positioned by hand.
@@ -48,17 +48,19 @@ export function createKit({ paper, title, subject, studio }: { paper: Paper; tit
   const wrap = (t: string, w: number, size: number, font: Font = "sans", bold = false): string[] => { setFont(font, bold, size); return doc.splitTextToSize(plain(t), w) as string[]; };
   const lh = (size: number) => size * 0.3528 * 1.25;
   // Small bold label (card titles, key labels).
-  const label = (t: string, x: number, y: number, { size = 8, color = INK as RGB, align = "left" as Align, bold = true } = {}) => text(t, x, y, { size, bold, color, align });
+  const label = (t: string, x: number, y: number, { size = 8, color = ink as RGB, align = "left" as Align, bold = true } = {}) => text(t, x, y, { size, bold, color, align });
   const fill = (rgb: RGB, x: number, y: number, w: number, h: number) => { doc.setFillColor(...rgb); doc.rect(x, y, w, h, "F"); };
   const rule = (x1: number, y: number, x2: number, rgb: RGB = RULE, lw = 0.25) => { doc.setDrawColor(...rgb); doc.setLineWidth(lw); doc.line(x1, y, x2, y); };
   const box = (x: number, y: number, w: number, h: number, rgb: RGB = RULE, lw = 0.25) => { doc.setDrawColor(...rgb); doc.setLineWidth(lw); doc.rect(x, y, w, h); };
   // Infographic pieces: the grey page panel, white cards, black header bars.
-  // Fable: cream page with a sage double rule, rounded warm cards, rounded sage bars.
-  const bg = () => { fill(rgbOf(look.panel), 6, 6, pw() - 12, ph() - 12); if (fable) { box(6, 6, pw() - 12, ph() - 12, rgbOf(look.bar), 0.5); box(8, 8, pw() - 16, ph() - 16, rgbOf(look.bar), 0.25); } };
-  const card = (x: number, y: number, w: number, h: number) => { if (!fable) return fill(WHITE, x, y, w, h); doc.setFillColor(...rgbOf(look.card)); doc.roundedRect(x, y, w, h, 3, 3, "F"); };
-  const bar = (x: number, y: number, w: number, h: number) => { if (!fable) return fill(BAR, x, y, w, h); doc.setFillColor(...rgbOf(look.bar)); doc.roundedRect(x, y, w, h, 1.6, 1.6, "F"); };
+  // Fable: the listing images' grid. White pages, pale cards, thin rules instead of bars, everything from the left margin.
+  const bg = () => { if (!fable) fill(rgbOf(look.panel), 6, 6, pw() - 12, ph() - 12); };
+  const card = (x: number, y: number, w: number, h: number) => fill(fable ? [245, 247, 250] : WHITE, x, y, w, h);
+  const bar = (x: number, y: number, w: number, h: number) => fable ? fill(ink, x, y + h - 0.4, w, 0.4) : fill(BAR, x, y, w, h);
+  // A line that opens part of a page: centred, or at the left margin for Fable.
+  const lead = (t: string, y: number, o: { size?: number; font?: Font; color?: RGB } = {}) => fable ? text(t, M, y, o) : text(t, pw() / 2, y, { ...o, align: "center" });
   // A white card with a black title bar; returns the y where its body text starts.
-  const titledCard = (title: string, x: number, y: number, w: number, h: number) => { card(x, y, w, h); bar(x, y, w, 8); text(title, x + 4, y + 5.4, { size: 9, bold: true, color: WHITE }); return y + 14; };
+  const titledCard = (title: string, x: number, y: number, w: number, h: number) => { card(x, y, w, h); bar(x, y, w, 8); text(title, x + 4, y + 5.4, { size: 9, bold: true, color: headInk }); return y + 14; };
   const arrow = (x1: number, y: number, x2: number, rgb: RGB = INK, head = 1.1, lw = 0.3) => {
     doc.setDrawColor(...rgb); doc.setLineWidth(lw); doc.line(x1, y, x2, y);
     const d = x2 > x1 ? -1 : 1; doc.setFillColor(...rgb); doc.triangle(x2, y, x2 + d * head * 1.5, y - head * 0.75, x2 + d * head * 1.5, y + head * 0.75, "F");
@@ -75,12 +77,13 @@ export function createKit({ paper, title, subject, studio }: { paper: Paper; tit
   const pw = () => doc.internal.pageSize.getWidth(), ph = () => doc.internal.pageSize.getHeight();
   // Centred heading + subtitle, like the cross-stitch pages; returns the y where content starts.
   function header(heading: string, subtitle = "") {
-    const w = pw();
+    const w = pw() - (fable ? width(mark, 10, "sans", true) + 5 : 0);
     let size = 22; let lines = wrap(heading, w - 2 * M - 10, size, "serif");
     while (lines.length > 1 && size > 15) lines = wrap(heading, w - 2 * M - 10, --size, "serif");
-    text(lines.join("\n"), w / 2, 17, { size, font: "serif", align: "center" });
+    lead(lines.join("\n"), 17, { size, font: "serif" });
+    if (fable) text(mark, pw() - M, 17, { size: 10, bold: true, align: "right" });
     let y = 17 + (lines.length - 1) * size * 0.3528 * 1.1;
-    if (subtitle) { const sub = wrap(subtitle, w - 2 * M - 10, 9); text(sub.join("\n"), w / 2, y + 7, { size: 9, align: "center", color: [55, 55, 52] }); y += 7 + (sub.length - 1) * lh(9); }
+    if (subtitle) { const sub = wrap(subtitle, w - 2 * M - 10, 9); lead(sub.join("\n"), y + 7, { size: 9, color: fable ? rgbOf(look.soft) : [55, 55, 52] }); y += 7 + (sub.length - 1) * lh(9); }
     return y + 9;
   }
   const colX = (cols: Col[], x: number, w: number) => { let a = x; return cols.map(c => { const cx = a; a += c.w * w; return { x: cx, w: c.w * w, align: c.align ?? "left" as Align }; }); };
@@ -95,10 +98,11 @@ export function createKit({ paper, title, subject, studio }: { paper: Paper; tit
   // Cross-stitch-style table: black header bar, zebra rows, `highlight` rows in gold and bold. Returns the bottom y.
   function table(x: number, y: number, w: number, cols: Col[], rows: Cell[][], { size = 8.5, minH = 7.5, highlight = [] as number[], head = true } = {}) {
     const cx = colX(cols, x, w), at = (i: number, tw = 0) => cx[i].align === "center" ? cx[i].x + cx[i].w / 2 : cx[i].align === "right" ? cx[i].x + cx[i].w - 2.5 : cx[i].x + 2.5 + tw;
-    if (head) { bar(x, y, w, 8.4); cols.forEach((c, i) => text(c.title, at(i), y + 5.5, { size: 8.5, bold: true, color: WHITE, align: cx[i].align })); y += 8.4; }
+    if (head) { bar(x, y, w, 8.4); cols.forEach((c, i) => text(c.title, at(i), y + 5.5, { size: 8.5, bold: true, color: headInk, align: cx[i].align })); y += 8.4; }
     rows.forEach((row, r) => {
       const h = rowHeight(cols, w, row, size, minH), gold = highlight.includes(r);
       fill(gold ? rgbOf(look.gold) : r % 2 ? rgbOf(look.stripe) : WHITE, x, y, w, h);
+      if (fable) rule(x, y + h, x + w, [207, 214, 226], 0.2);
       row.forEach((c, i) => {
         const sw = hasSwatch(c), bold = gold || (typeof c !== "string" && !!c.bold);
         if (sw) { const o = c as Exclude<Cell, string>; swatch(o.rgb!, cx[i].x + 2.5, y + (h - 6) / 2, 6.5, 6, o.sym); }
@@ -114,13 +118,35 @@ export function createKit({ paper, title, subject, studio }: { paper: Paper; tit
     const pages = doc.getNumberOfPages();
     for (let p = 1; p <= pages; p++) {
       doc.setPage(p);
-      text(`© ${studio} - ${copyrightLine(shopBrand().url)}`, M, ph() - 9, { size: 7.5 });
+      text(`© ${studio} - ${copyrightLine(shopBrand({ shopName: studio }).url)}`, M, ph() - 9, { size: 7.5 });
       text(`Page ${p} of ${pages}`, pw() - M, ph() - 9, { size: 7.5, align: "right" });
     }
   }
   // Brand line as on the cross-stitch cover: "SoraStitch" -> tracked "SORA STITCH".
-  const brand = (y = 22) => fable ? text(look.wordmark ?? studio, pw() / 2, y, { size: 22, font: "serif", align: "center", color: rgbOf(look.accent) }) : text(brandLabel(studio), pw() / 2, y, { size: 26, font: "serif", align: "center", charSpace: 2.2, color: [29, 29, 27] });
-  return { doc, W, H, M, CW, text, width, wrap, lh, label, fill, rule, box, bg, card, bar, titledCard, swatch, arrow, checkbox, page, pw, ph, header, rowHeight, table, footers, brand };
+  const brand = (y = 22) => text(brandLabel(studio), pw() / 2, y, { size: 26, font: "serif", align: "center", charSpace: 2.2, color: [29, 29, 27] });
+  // Cover: brand, the design on a card, title and craft line, then the details table (`gold` = its highlighted row).
+  // Fable: title top left, the design in the open space, a full-width table.
+  function cover(title: string, sub: string, cols: Col[], rows: Cell[][], art: (x: number, y: number, w: number, h: number) => unknown, gold = 2) {
+    bg();
+    const most = CW * (fable ? 0.7 : 0.8), least = fable ? 18 : 14, tw = CW * (fable ? 1 : 0.84), tx = M + (CW - tw) / 2, th = 8.4 + rows.reduce((n, r) => n + rowHeight(cols, tw, r), 0), tableTop = H - 20 - th;
+    let ts = fable ? 34 : 24, tl = wrap(title, most, ts, "serif");
+    while (tl.length > 2 && ts > least) tl = wrap(title, most, --ts, "serif");
+    const drop = (tl.length - 1) * ts * 0.3528 * 1.15;
+    if (fable) {
+      text(tl.join("\n"), M, 26, { size: ts, font: "serif" }); text(mark, W - M, 22, { size: 11, bold: true, align: "right" });
+      text(sub, M, 33 + drop, { size: 11, color: rgbOf(look.soft) });
+      art(M, 40 + drop, CW, tableTop - 8 - 40 - drop);
+    } else {
+      brand();
+      const titleY = tableTop - 17 - drop;
+      card(M - 2, 30, CW + 4, titleY - ts * 0.27 - 6 - 30);
+      art(M + 4, 36, CW - 8, titleY - ts * 0.27 - 10 - 36);
+      text(tl.join("\n"), pw() / 2, titleY, { size: ts, font: "serif", align: "center" });
+      text(sub, pw() / 2, tableTop - 7, { size: 10.5, align: "center" });
+    }
+    table(tx, tableTop, tw, cols, rows, { highlight: [gold] });
+  }
+  return { doc, W, H, M, CW, text, width, wrap, lh, label, fill, rule, box, bg, card, bar, titledCard, swatch, arrow, checkbox, page, pw, ph, header, rowHeight, table, footers, cover, lead, headInk };
 }
 export type Kit = ReturnType<typeof createKit>;
 

@@ -1,11 +1,11 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useCanvasKeys } from "@/components/use-canvas-keys";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Eraser, GridTable, Hand, Minus, Palette, Pencil, Pipette, Plus, Redo, Undo } from "@/components/ui/icons";
 import { NativeSelect as Select } from "@/components/ui/native-select";
-import { cellAt, colorStats, COLORS, eachCell, gridSpan, isSpare, neighbours, paintGrid, reach, removeStrays, type ColorGrid } from "@/lib/color-mosaic";
+import { cellAt, colorStats, COLORS, eachCell, gridSpan, isSpare, neighbours, paintGrid, reach, removeStrays, type ColorGrid, type Shape } from "@/lib/color-mosaic";
 
 const VIEWS = { edit: "Finished", puzzle: "Puzzle page", source: "Original" } as const;
 // Q W E R G as in the cross stitch editor; F fills.
@@ -20,23 +20,38 @@ type Tool = (typeof TOOLS)[number]["id"];
 const MAX_BRUSH = 5, MAX_ZOOM = 5;
 
 // Large view of one colour-mystery picture; painting cells changes the puzzle, its key and its solution.
-export function ColorCellEditor({ title, src, grid, edited, blackDone, onChange, onReset, onClose }: { title: string; src: string; grid: ColorGrid; edited: boolean; blackDone?: boolean; onChange: (g: ColorGrid) => void; onReset: () => void; onClose: () => void }) {
+export function ColorCellEditor({ title, src, grid, edited, blackDone, shape, shapes, onShape, onChange, onReset, onClose }: { title: string; src: string; grid: ColorGrid; edited: boolean; blackDone?: boolean; shape?: Shape; shapes: ReactNode; onShape: (s?: Shape) => void; onChange: (g: ColorGrid) => void; onReset: () => void; onClose: () => void }) {
   const stroke = useRef<number[] | null>(null), last = useRef({ x: 0, y: 0 }), stage = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<keyof typeof VIEWS>("edit"), [tool, setTool] = useState<Tool>("paint"), [brush, setBrush] = useState(1), [zoom, setZoom] = useState(1);
-  const [color, setColor] = useState(0), [past, setPast] = useState<number[][]>([]), [future, setFuture] = useState<number[][]>([]);
+  const [color, setColor] = useState(0), [past, setPast] = useState<ColorGrid[]>([]), [future, setFuture] = useState<ColorGrid[]>([]);
   const [live, setLive] = useState<number[] | null>(null); // cells while a stroke is being drawn
   const cells = live ?? grid.cells, span = gridSpan(grid), stats = colorStats({ ...grid, cells });
 
-  const commit = (next: number[]) => { if (next.every((v, i) => v === grid.cells[i])) return; setPast([...past.slice(-99), grid.cells]); setFuture([]); onChange({ ...grid, cells: next }); };
-  const undo = () => { if (!past.length || stroke.current) return; setFuture([grid.cells, ...future]); setPast(past.slice(0, -1)); onChange({ ...grid, cells: past[past.length - 1] }); };
-  const redo = () => { if (!future.length || stroke.current) return; setPast([...past, grid.cells]); setFuture(future.slice(1)); onChange({ ...grid, cells: future[0] }); };
-  const reset = () => { setPast([...past.slice(-99), grid.cells]); setFuture([]); onReset(); };
+  const remember = () => { setPast([...past.slice(-99), grid]); setFuture([]); };
+  const commit = (next: number[]) => { if (next.every((v, i) => v === grid.cells[i])) return; remember(); onChange({ ...grid, cells: next }); };
+  const undo = () => { if (!past.length || stroke.current) return; setFuture([grid, ...future]); setPast(past.slice(0, -1)); onChange(past[past.length - 1]); };
+  const redo = () => { if (!future.length || stroke.current) return; setPast([...past, grid]); setFuture(future.slice(1)); onChange(future[0]); };
+  const reset = () => { remember(); onReset(); };
   const zoomTo = (z: number) => setZoom(Math.min(MAX_ZOOM, Math.max(1, z)));
+  // The wheel zooms around the pointer: the spot under it stays put once the canvas has its new size.
+  const anchor = useRef<{ fx: number; fy: number; x: number; y: number } | null>(null);
+  const zoomAt = (k: number, x: number, y: number) => {
+    const b = stage.current!.querySelector("canvas")!.getBoundingClientRect();
+    anchor.current = { fx: (x - b.left) / b.width, fy: (y - b.top) / b.height, x, y };
+    setZoom(z => Math.min(MAX_ZOOM, Math.max(1, z * k)));
+  };
+  useLayoutEffect(() => {
+    const a = anchor.current, b = stage.current?.querySelector("canvas")?.getBoundingClientRect(); anchor.current = null;
+    if (a && b) stage.current!.scrollBy(b.left + a.fx * b.width - a.x, b.top + a.fy * b.height - a.y);
+  }, [zoom]);
   const pick = (c: number) => { setColor(c); setTool(t => t === "fill" ? t : "paint"); };
 
   useCanvasKeys<Tool>({ tools: TOOLS, tool, setTool, setGrid: () => setView(v => v === "puzzle" ? "edit" : "puzzle"), undo, redo, pattern: { cells: grid.cells, width: grid.cols, height: grid.rows }, selection: null, setSelection: () => {}, floating: null, setFloating: () => {}, pasteFloating: () => {} });
   // Keys the cross stitch editor lacks: a colour by its code (letters with Shift, so they don't hit the tools), brush size, zoom.
   const onKey = (e: KeyboardEvent) => {
+    // Undo and redo also work while a dropdown has focus (the shared keys skip every field).
+    const z = e.key.toLowerCase();
+    if ((e.metaKey || e.ctrlKey) && (z === "z" || z === "y")) { e.preventDefault(); e.stopPropagation(); if (z === "y" || e.shiftKey) redo(); else undo(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input,textarea,select")) return;
     const k = /^Digit\d$/.test(e.code) && !e.shiftKey ? e.code[5] : /^Key[A-Z]$/.test(e.code) && e.shiftKey ? e.code[3] : "", c = COLORS.findIndex(x => x.code === k);
     if (e.key === "[" || e.key === "]") setBrush(b => Math.min(MAX_BRUSH, Math.max(1, b + (e.key === "]" ? 1 : -1))));
@@ -90,7 +105,7 @@ export function ColorCellEditor({ title, src, grid, edited, blackDone, onChange,
     </button>;
   };
   const name = color < 0 ? "White" : COLORS[color].name, unused = COLORS.map((_, k) => k).filter(k => !stats.counts[k]);
-  return <Dialog open onOpenChange={o => { if (!o) onClose(); }} size="xl" title={title || "Picture"} description="Keys: Q move, W erase, E paint, R pick, F fill, G codes, [ ] brush size, + − zoom, 0–9 or Shift + letter for a colour. Changes save as you go."
+  return <Dialog open onOpenChange={o => { if (!o) onClose(); }} size="xl" title={title || "Picture"} description="Keys: Q move, W erase, E paint, R pick, F fill, G codes, [ ] brush size, mouse wheel or + − zoom, Shift + wheel moves sideways, 0–9 or Shift + letter for a colour. Changes save as you go."
     footer={<><Button variant="outline" size="sm" disabled={!edited} onClick={reset}>Reset to converted</Button><Button size="sm" onClick={onClose}>Done</Button></>}>
     <div className="mb-3 flex flex-wrap items-center gap-1">
       {TOOLS.map(t => <Button key={t.id} size="icon-sm" variant={tool === t.id ? "secondary" : "ghost"} aria-label={t.label} title={`${t.label} (${t.key})`} aria-keyshortcuts={t.key} aria-pressed={tool === t.id} onClick={() => setTool(t.id)}><t.icon /></Button>)}
@@ -98,7 +113,7 @@ export function ColorCellEditor({ title, src, grid, edited, blackDone, onChange,
       <Select width="auto" size="sm" aria-label="Brush size" title="Brush size ([ and ])" value={brush} onChange={e => setBrush(+e.target.value)}>{Array.from({ length: MAX_BRUSH }, (_, i) => <option key={i} value={i + 1}>{i + 1}×{i + 1}</option>)}</Select>
       <span className="mx-1.5 block h-5 w-px bg-border" />
       <Button size="icon-sm" variant="ghost" aria-label="Undo" title="Undo (Ctrl / Cmd Z)" disabled={!past.length} onClick={undo}><Undo /></Button>
-      <Button size="icon-sm" variant="ghost" aria-label="Redo" title="Redo (Shift Ctrl / Cmd Z)" disabled={!future.length} onClick={redo}><Redo /></Button>
+      <Button size="icon-sm" variant="ghost" aria-label="Redo" title="Redo (Ctrl / Cmd Y or Shift Ctrl / Cmd Z)" disabled={!future.length} onClick={redo}><Redo /></Button>
       <span className="mx-1.5 block h-5 w-px bg-border" />
       <Button size="icon-sm" variant="ghost" aria-label="Zoom out" title="Zoom out (−)" disabled={zoom === 1} onClick={() => zoomTo(zoom / 1.25)}><Minus /></Button>
       <Button size="icon-sm" variant="ghost" aria-label="Zoom in" title="Zoom in (+)" disabled={zoom === MAX_ZOOM} onClick={() => zoomTo(zoom * 1.25)}><Plus /></Button>
@@ -106,26 +121,27 @@ export function ColorCellEditor({ title, src, grid, edited, blackDone, onChange,
         <option value="">Clean up…</option><option value="strays">Remove stray cells</option>
         {stats.used.filter(k => k !== color).map(k => <option key={k} value={k}>Replace all {COLORS[k].name} with {name}</option>)}
       </Select></div>
+      <Select width="auto" size="sm" aria-label="Cell shape" title="Cell shape" value={shape ?? ""} onChange={e => { remember(); onShape((e.target.value || undefined) as Shape | undefined); }}>{shapes}</Select>
       <div className="ml-auto flex gap-1" role="group" aria-label="View">{(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map(v => <Button key={v} size="sm" variant={view === v ? "default" : "outline"} aria-pressed={view === v} onClick={() => setView(v)}>{VIEWS[v]}</Button>)}</div>
     </div>
     <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_220px]">
       <div ref={stage} className="grid h-[64dvh] overflow-auto rounded-control bg-black p-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {view === "source" ? <img src={src} alt="Original picture" className="m-auto max-h-full max-w-full" />
-          : <GridCanvas grid={live ? { ...grid, cells: live } : grid} codes={view === "puzzle"} blackDone={blackDone} zoom={zoom} label={`${VIEWS[view]} of ${title}`} className={`m-auto touch-none ${tool === "pan" ? "cursor-grab" : "cursor-crosshair"}`} onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up} onZoom={k => zoomTo(zoom * k)} />}
+          : <GridCanvas grid={live ? { ...grid, cells: live } : grid} codes={view === "puzzle"} blackDone={blackDone} zoom={zoom} label={`${VIEWS[view]} of ${title}`} className={`m-auto touch-none ${tool === "pan" ? "cursor-grab" : "cursor-crosshair"}`} onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up} onZoom={zoomAt} />}
       </div>
       <div className="grid max-h-[64dvh] content-start overflow-y-auto" aria-label="Colours">{[-1, ...stats.used].map(swatch)}<p className="px-1 pt-3 pb-1 text-sm text-muted-foreground">Not in this picture</p>{unused.map(swatch)}</div>
     </div>
   </Dialog>;
 }
 
-type CanvasProps = { grid: ColorGrid; codes: boolean; blackDone?: boolean; zoom: number; label: string; className: string; onZoom: (k: number) => void } & Record<"onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel", (e: PointerEvent<HTMLCanvasElement>) => void>;
+type CanvasProps = { grid: ColorGrid; codes: boolean; blackDone?: boolean; zoom: number; label: string; className: string; onZoom: (k: number, x: number, y: number) => void } & Record<"onPointerDown" | "onPointerMove" | "onPointerUp" | "onPointerCancel", (e: PointerEvent<HTMLCanvasElement>) => void>;
 // Its own component so it draws when it mounts: the dialog's portal mounts after the editor's effects have run.
 function GridCanvas({ grid, codes, blackDone, zoom, label, onZoom, ...props }: CanvasProps) {
   const canvas = useRef<HTMLCanvasElement>(null), wheel = useRef(onZoom), span = useMemo(() => gridSpan(grid), [grid]);
   useEffect(() => { wheel.current = onZoom; });
-  useEffect(() => { // Pinch or Ctrl + wheel zooms; plain scrolling moves the picture. React's own wheel listener can't stop the page zooming.
-    const c = canvas.current!, f = (e: WheelEvent) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); wheel.current(Math.exp(-e.deltaY / 200)); };
+  useEffect(() => { // Wheel or pinch zooms, also over the black around the picture; Shift + wheel scrolls. React's own wheel listener can't stop the page moving.
+    const c = canvas.current!.parentElement!, f = (e: WheelEvent) => { if (e.shiftKey) return; e.preventDefault(); wheel.current(Math.exp(-e.deltaY / (e.ctrlKey ? 200 : 500)), e.clientX, e.clientY); };
     c.addEventListener("wheel", f, { passive: false }); return () => c.removeEventListener("wheel", f);
   }, []);
   useEffect(() => {

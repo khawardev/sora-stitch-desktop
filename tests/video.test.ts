@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {VIDEO_DURATION_MS,videoPages} from '../lib/video-plan';
+import {VIDEO_DURATION_MS,bundleHoldMs,videoPages} from '../lib/video-plan';
 test('video shows PDF pages 1-4 and the final page in about 6 seconds',()=>{
  assert.deepEqual(videoPages(123),[1,2,3,4,123]);
  assert.deepEqual(videoPages(5),[1,2,3,4,5]);
@@ -8,6 +8,7 @@ test('video shows PDF pages 1-4 and the final page in about 6 seconds',()=>{
  assert.deepEqual(videoPages(2),[1,2]);
  assert.throws(()=>videoPages(0));
  assert.ok(VIDEO_DURATION_MS>=5000&&VIDEO_DURATION_MS<=6000);
+ assert.deepEqual([bundleHoldMs(1),bundleHoldMs(16)],[0,2000]);
 });
 
 import {crc32,zipFiles} from '../lib/zip';

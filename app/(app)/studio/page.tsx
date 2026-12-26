@@ -1,3 +1,3 @@
-import { Studio } from "@/components/studio";
-export const metadata = { title: "Pattern editor" };
-export default function StudioPage() { return <Studio/>; }
+import { CrossStitchStudio } from "@/components/cross-stitch-studio";
+export const metadata = { title: "Cross stitch pattern" };
+export default function StudioPage() { return <CrossStitchStudio/>; }

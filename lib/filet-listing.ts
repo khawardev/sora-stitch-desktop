@@ -3,6 +3,8 @@
 // and how the order works. Plus the clean preview (the design alone, no grid) used to make the hero photo. Everything is
 // drawn from the chart, so the images show exactly the squares sold.
 import { bar, card, frame, label, orderGuide, setTheme, tracked } from "./listing-graphics";
+import { createGrid } from "./listing-grid";
+import { planFiletPages } from "./filet-pdf";
 import { BLOCK, chartSymbols, filetComplexity, filetStats, gaugeText, rowRuns, runText, type FiletPattern } from "./filet";
 import { brand } from "./brand";
 
@@ -89,7 +91,7 @@ function rowsText(ctx: CanvasRenderingContext2D, rows: { head: string; body: str
     const lines: string[] = [""];
     for (const w of r.body.split(" ")) {
       const t = lines[lines.length - 1] ? `${lines[lines.length - 1]} ${w}` : w;
-      if (ctx.measureText(t).width > b.w && lines[lines.length - 1]) { if (lines.length === maxLines) { lines[maxLines - 1] += " …"; break; } lines.push(w); } else lines[lines.length - 1] = t;
+      if (ctx.measureText(t).width > b.w && lines[lines.length - 1]) { if (lines.length === maxLines) { const k = maxLines - 1; while (ctx.measureText(`${lines[k]} …`).width > b.w) lines[k] = lines[k].slice(0, lines[k].lastIndexOf(" ")); lines[k] += " …"; break; } lines.push(w); } else lines[lines.length - 1] = t;
     }
     lines.forEach((l, i) => ctx.fillText(l, b.x, y + fs * 1.35 + i * fs * 1.2));
   });
@@ -116,9 +118,34 @@ export function filetCleanPreview(p: FiletPattern, longSide = 2000): HTMLCanvasE
   return c;
 }
 
+// Fable & Row's versions (listing-grid.ts).
+function gridListing(ctx: CanvasRenderingContext2D, p: FiletPattern, id: FiletListingId, S: number, shop: string, look: ReturnType<typeof applyShop>) {
+  const grid = createGrid(ctx, S, look, shop), s = filetStats(p), whole = { x: 0, y: 0, w: p.width, h: p.height }, inch = (v: number) => +v.toFixed(1);
+  const art = (cx: CanvasRenderingContext2D, b: Box) => { const f = fit(pieceAspect(p), b); drawArt(cx, p, f); cx.strokeStyle = "#cfd6e2"; cx.lineWidth = 3; cx.strokeRect(f.x, f.y, f.w, f.h); };
+  if (id === "info-preview") return grid.preview(art, p.title, [`${p.width} meshes × ${p.height} rows`, p.gauge.thread || "Crochet thread", `${inch(s.inches.width)} × ${inch(s.inches.height)} in finished`]);
+  if (id === "info-sizes") return grid.facts([`${inch(s.inches.width)} × ${inch(s.inches.height)} in`, `${s.cm.width.toFixed(0)} × ${s.cm.height.toFixed(0)} cm after blocking`], art, [[
+    ["Chart", `${p.width} meshes × ${p.height} rows`], ["Foundation", `Ch ${s.foundationChain}`], ["Gauge", gaugeText(p.gauge)], ["Terms", p.terms === "US" ? "US terms (UK key)" : "UK terms (US key)"],
+  ], [
+    ["Thread", p.gauge.thread || "Crochet thread of your choice"], ["Hook", p.gauge.hook || "To obtain gauge"], ["Thread needed", `about ${s.thread.yards.toLocaleString("en-US")} yd (${s.thread.meters.toLocaleString("en-US")} m)`], ["Skill level", filetComplexity(p).level],
+  ]], "Size and thread are estimates at the stated gauge: swatch first.");
+  const sections = planFiletPages(p, "a4").tiles.length;
+  if (id === "info-included") return grid.included(["Filet crochet", "pattern PDF"], [
+    grid.page("Complete chart", "The full design on one page.", (cx, b) => drawGrid(cx, p, whole, b)),
+    grid.page("Row guide", "Every row counted, with a tick box.", (cx, b) => rowsText(cx, guideRows(p, 14), b, 2)),
+    grid.page("Written instructions", "The same rows in words.", (cx, b) => rowsText(cx, writtenRows(p, 10), b, 3)),
+  ], [["2", "paper sizes: A4", "and US Letter"], [String(sections), "enlarged chart", `section${sections === 1 ? "" : "s"}`], [String(p.height), "rows, all charted", "and written out"], ["3", "ways to follow", "the same pattern"]]);
+  const pad = (b: Box) => ({ x: b.x + 60, y: b.y + 70, w: b.w - 110, h: b.h - 110 });
+  grid.panels([
+    { draw: (cx, b) => drawGrid(cx, p, busyWindow(p, 18, 40), b), name: "Chart", lines: ["Black is a block,", "white is open mesh."] },
+    { draw: (cx, b) => rowsText(cx, guideRows(p, 9), pad(b), 2), name: "Row guide", lines: ["Quick codes: SB block,", "OM open mesh."] },
+    { draw: (cx, b) => rowsText(cx, writtenRows(p, 6), pad(b), 3), name: "Written rows", lines: ["The same rows,", "word for word."] },
+  ], "All three are included");
+}
+
 export function renderFiletListing(p: FiletPattern, id: FiletListingId, S = 2000, shop = brand().name): HTMLCanvasElement {
   const look = applyShop(shop), { c, ctx } = newCanvas(S, S), s = filetStats(p), aspect = pieceAspect(p);
   if (id === "info-order-download") { orderGuide(ctx, S, shop, "filet"); return c; }
+  if (look.id === "fable") { gridListing(ctx, p, id, S, shop, look); return c; }
   if (id === "info-preview") {
     frame(ctx, S, S, "Pattern Preview", shop);
     const b = { x: S * 0.12, y: S * 0.2, w: S * 0.76, h: S * 0.67 }; card(ctx, b);

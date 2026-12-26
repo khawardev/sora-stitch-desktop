@@ -12,7 +12,7 @@ import { productSlug } from "../lib/craft-pdf.ts";
 import { chartPng, datedFolder, gatherFiles, home, packageList, put, zipBytes } from "./craft-common.ts";
 import { createFiletPdf } from "../lib/filet-pdf.ts";
 import { FILET_HERO_HEADING, FILET_LISTING, filetCleanPreview, filetListingName, renderFiletListing } from "../lib/filet-listing.ts";
-import { renderTapestryHero, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME } from "../lib/tapestry-listing.ts";
+import { renderTapestryHero, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME, TAPESTRY_HERO_TALL_NAME, HERO_TALL } from "../lib/tapestry-listing.ts";
 import { brand, DEFAULT_BRAND } from "../lib/brand.ts";
 import { seoText, type SeoResult } from "../lib/seo.ts";
 import { DEFAULT_FILET_KEYWORDS } from "../lib/filet-seo.ts";
@@ -223,8 +223,8 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
   const folderFor = (f?: string) => datedFolder("filet", f), slugOf = (name: string) => productSlug(name, "filet-crochet");
   const heroJpgs = async (photo: string, shop?: string) => {
     const img = await loadImage(await readSource(home(photo))) as unknown as CanvasImageSource & { width: number; height: number }, name = brand({ shopName: shop }).name;
-    const jpg = (square: boolean) => (renderTapestryHero(null, img, 2000, square, name, FILET_HERO_HEADING) as unknown as Canvas).encode("jpeg", 92);
-    return { cover: await jpg(false), square: await jpg(true) };
+    const jpg = (square: boolean, ratio?: number) => (renderTapestryHero(null, img, 2000, square, name, FILET_HERO_HEADING, ratio) as unknown as Canvas).encode("jpeg", 92);
+    return { cover: await jpg(false), square: await jpg(true), tall: await jpg(false, HERO_TALL) };
   };
 
   tool("save_filet_preview", "Save the CLEAN PREVIEW PNG of a filet chart (the design alone: black blocks on white at the finished piece's proportions, no grid or numbers) to the Downloads folder. Use it to make the hero photo.", {
@@ -234,7 +234,7 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
     return ok({ preview: await put(folderFor(a.folder), `${slugOf(p.title)}-preview.png`, img), title: p.title }, [await thumb(img)]);
   });
 
-  tool("create_filet_hero", `Make the hero mockup from a photo (the user's photo made from the clean preview): ${TAPESTRY_HERO_NAME}.jpg (4:5 cover with the "${FILET_HERO_HEADING}" heading and INSTANT PDF badge) and ${TAPESTRY_HERO_SQUARE_NAME}.jpg (1:1, photo with the INSTANT PDF badge, no heading). Saved in <folder>/<slug>-hero/.`, {
+  tool("create_filet_hero", `Make the hero mockup from a photo (the user's photo made from the clean preview): ${TAPESTRY_HERO_NAME}.jpg (4:5 cover with the "${FILET_HERO_HEADING}" heading and INSTANT PDF badge), ${TAPESTRY_HERO_SQUARE_NAME}.jpg (1:1, photo with the INSTANT PDF badge, no heading) and ${TAPESTRY_HERO_TALL_NAME}.jpg (the cover at 3:4). Saved in <folder>/<slug>-hero/.`, {
     photo: z.string().describe("Photo path, URL or data URL."),
     name: z.string().max(120).optional().describe("Pattern name (or pass file)."),
     file: z.string().optional().describe(".filet.json: its title names the files."),
@@ -242,10 +242,10 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
     folder: folderArg,
   }, async a => {
     const name = a.name ?? (a.file ? (await load(a.file)).title : path.parse(a.photo).name), dir = path.join(folderFor(a.folder), `${slugOf(name)}-hero`), h = await heroJpgs(a.photo, a.shop);
-    return ok({ cover: await put(dir, `${TAPESTRY_HERO_NAME}.jpg`, h.cover), square: await put(dir, `${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square) }, [await thumb(h.cover), await thumb(h.square)]);
+    return ok({ cover: await put(dir, `${TAPESTRY_HERO_NAME}.jpg`, h.cover), square: await put(dir, `${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square), tall: await put(dir, `${TAPESTRY_HERO_TALL_NAME}.jpg`, h.tall) }, [await thumb(h.cover), await thumb(h.square), await thumb(h.tall)]);
   });
 
-  tool("package_filet", "Combine each filet pattern's files into ONE zip per pattern: every file the user supplies (files, folders keep their name, zips are unpacked) plus the hero mockup (4:5 + 1:1, rendered from the hero photo). Only the *-order-download folder (buyer files) stays a folder. Writes <folder>/<slug>-filet-pattern.zip per pattern.", {
+  tool("package_filet", "Combine each filet pattern's files into ONE zip per pattern: every file the user supplies (files, folders keep their name, zips are unpacked) plus the hero mockup (4:5 + 1:1 + 3:4, rendered from the hero photo). Only the *-order-download folder (buyer files) stays a folder. Writes <folder>/<slug>-filet-pattern.zip per pattern.", {
     patterns: z.array(z.object({
       name: z.string().min(1).max(120).describe("Pattern name: names the zip."),
       files: z.array(z.string()).min(1).describe("The user's files for this pattern: file, folder or zip paths."),
@@ -257,7 +257,7 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
     const results = [];
     for (const pt of a.patterns) {
       const entries = await gatherFiles(pt.name, pt.files);
-      if (pt.hero) { const h = await heroJpgs(pt.hero, a.shop); entries.set(`${TAPESTRY_HERO_NAME}.jpg`, h.cover); entries.set(`${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square); }
+      if (pt.hero) { const h = await heroJpgs(pt.hero, a.shop); entries.set(`${TAPESTRY_HERO_NAME}.jpg`, h.cover); entries.set(`${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square); entries.set(`${TAPESTRY_HERO_TALL_NAME}.jpg`, h.tall); }
       const list = packageList(entries);
       results.push({ name: pt.name, zip: await put(folderFor(a.folder), `${slugOf(pt.name)}-filet-pattern.zip`, await zipBytes(list)), files: list.map(e => e.name) });
     }

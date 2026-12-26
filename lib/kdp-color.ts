@@ -11,7 +11,8 @@ export type ColorBookText = { reviewLink?: string; bonusLink?: string; blackDone
 const MM = 25.4, PT = .3528, SOLUTIONS = 20;
 const WHITE: RGB = [255, 255, 255], BLACK: RGB = [0, 0, 0], PALE: RGB = [200, 200, 200], NUM: RGB = [110, 110, 110];
 // KDP: with bleed, everything that matters stays 0.375" inside the trim. A hair more absorbs rounding.
-const OUT = .38;
+// Amazon's previewer draws its outer line .25" inside the trim, .13" clear of that; AIR leaves the same gap at the spine.
+const OUT = .38, AIR = .13;
 export const colorPageCount = (n: number) => 5 + n * 2 + Math.ceil(n / SOLUTIONS) + 1;
 export const interiorPageSize = (trim: Trim) => [TRIMS[trim][0] + BLEED, TRIMS[trim][1] + BLEED * 2] as [number, number];
 // Colour ink prints the real colours on the key pages, the solutions and the title page.
@@ -22,7 +23,7 @@ export const printCost = (paper: Paper, printed: number) => 1 + printed * (paper
 const difficulty = (pencils: number) => pencils <= 5 ? 1 : pencils <= 8 ? 2 : 3;
 // The live area of a page in inches. Bleed is on the outside edge only: right on odd pages, left on even ones.
 export function liveBox(trim: Trim, printed: number, page: number) {
-  const [tw, th] = TRIMS[trim], gutter = insideMargin(printed), odd = page % 2 === 1;
+  const [tw, th] = TRIMS[trim], gutter = insideMargin(printed) + AIR, odd = page % 2 === 1;
   return { x: odd ? gutter : BLEED + OUT, y: BLEED + OUT, w: tw - gutter - OUT, h: th - OUT * 2 };
 }
 const pitchIn = (g: ColorGrid, w: number, h: number) => { const s = gridSpan(g); return Math.min(w / s.w, h / s.h); };

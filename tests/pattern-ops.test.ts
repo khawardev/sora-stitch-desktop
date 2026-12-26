@@ -75,3 +75,13 @@ test("5x7 text keeps lowercase letters distinct from capitals", () => {
   const draw = (text: string) => applyOps(wide, [{ op: "text", text, at: [1, 1], thread: "310" }]).cells.join();
   assert.notEqual(draw("u"), draw("U"));
 });
+
+test("resize scales an area around its centre, clears its old spot, and refuses to leave the chart", () => {
+  const wide: Pattern = { ...chart(), width: 10, height: 10, cells: Array(100).fill(-1) };
+  const area = { x: 4, y: 4, w: 4, h: 4 }, square = applyOps(wide, [{ op: "rect", thread: "310", area }]), count = (p: Pattern) => p.cells.filter(c => c >= 0).length;
+  const small = applyOps(square, [{ op: "resize", area, scale: 0.5 }]);
+  assert.equal(count(small), 4); assert.equal(at(small, 5, 5), "310"); assert.equal(at(small, 4, 4), null);
+  const moved = applyOps(square, [{ op: "resize", area, scale: 2, to: [1, 1] }]);
+  assert.equal(count(moved), 64); assert.equal(at(moved, 1, 1), "310");
+  assert.throws(() => applyOps(square, [{ op: "resize", area, scale: 3 }]), /does not fit/);
+});

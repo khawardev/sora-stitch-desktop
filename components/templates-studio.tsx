@@ -15,10 +15,9 @@ import { LISTING_DISPLAYS, type ListingDisplay } from "@/lib/ai-mockup-prompt";
 import { Textarea } from "@/components/ui/textarea";
 import { generate, isStopped, patternFromImage } from "@/lib/ai-mockup";
 import type { Pattern } from "@/lib/types";
-import { downloadBlob, readFile } from "@/lib/image";
+import { downloadBlob, downloadFolder, readFile } from "@/lib/image";
 import { safeFilename } from "@/lib/pattern";
 import { runPool } from "@/lib/run-pool";
-import { zipFiles } from "@/lib/zip";
 import { resultBlob } from "@/lib/api-client";
 
 // Bulk AI templates: upload images or paste image links, then each one is turned into stitches and photographed as a
@@ -114,7 +113,7 @@ export function TemplatesStudio() {
   async function downloadAll() {
     const done = items.filter(i => i.result);
     const files = await Promise.all(done.map(async (i, n) => ({ name: `templates/${String(n + 1).padStart(2, "0")}-${safeFilename(i.name)}.jpg`, data: new Uint8Array(await i.result!.blob.arrayBuffer()) })));
-    downloadBlob(zipFiles(files), "ai-templates.zip");
+    await downloadFolder(files, "ai-templates");
   }
   const pending = items.filter(i => i.status === "ready" || i.status === "error");
   const done = items.filter(i => i.status === "done").length;

@@ -4,7 +4,7 @@
 import { DMC, rgbToLab } from "../lib/pattern.ts";
 import { brushArea } from "../lib/render.ts";
 import { textCells } from "../lib/pixel-font.ts";
-import { copyRect, flipClip, mirrorHalf, pasteClip, type MirrorDirection, type Rect } from "../lib/selection.ts";
+import { clearRect, copyRect, flipClip, mirrorHalf, pasteClip, scaleClip, type MirrorDirection, type Rect } from "../lib/selection.ts";
 import type { Pattern } from "../lib/types.ts";
 
 export type Point = [number, number];
@@ -19,6 +19,7 @@ export type PatternOp =
   | { op: "smooth"; area?: Area; minSame?: number; passes?: number; keep?: string[] }
   | { op: "text"; text: string; at: Point; thread: string; font?: "5x7" | "3x5"; scale?: number; align?: "left" | "center"; background?: ThreadCode }
   | { op: "copy"; area: Area; to: Point; flip?: "horizontal" | "vertical"; move?: boolean }
+  | { op: "resize"; area: Area; scale: number; to?: Point }
   | { op: "mirror"; direction: MirrorDirection; area?: Area };
 
 export function applyOps(p: Pattern, ops: PatternOp[]): Pattern {
@@ -121,6 +122,14 @@ export function applyOps(p: Pattern, ops: PatternOp[]): Pattern {
         if (o.flip) clip = flipClip(clip, o.flip);
         if (o.move) for (let y = r.y; y < r.y + r.h; y++) cells.fill(-1, y * width + r.x, y * width + r.x + r.w);
         cells = pasteClip(cells, width, height, clip, tx - 1, ty - 1);
+        break;
+      }
+      case "resize": {
+        // The editor's Resize: lifted off the chart, scaled around its centre (or to `to`), pasted over what is there.
+        const r = rect(o.area, label), clip = scaleClip(copyRect(cells, width, r), o.scale);
+        const left = o.to ? o.to[0] - 1 : r.x + Math.round((r.w - clip.w) / 2), top = o.to ? o.to[1] - 1 : r.y + Math.round((r.h - clip.h) / 2);
+        if (left < 0 || top < 0 || left + clip.w > width || top + clip.h > height) throw new Error(`${label}: ${clip.w} x ${clip.h} stitches at (${left + 1}, ${top + 1}) does not fit the ${width} x ${height} chart. Use a smaller scale, another \`to\`, or add room with adjust_pattern_canvas.`);
+        cells = pasteClip(clearRect(cells, width, r), width, height, clip, left, top, true);
         break;
       }
       case "mirror": cells = mirrorHalf(cells, width, rect(o.area, label), o.direction); break;

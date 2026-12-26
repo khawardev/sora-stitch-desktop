@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cellAt, cellCentre, eachCell, isSpare, neighbours, removeStrays, COLOR_DEFAULTS, COLORS, colorStats, gridSpan, HALF, imageToColor, reach, SHAPES } from "../lib/color-mosaic";
+import { cellAt, cellCentre, eachCell, isSpare, neighbours, removeStrays, COLOR_DEFAULTS, COLORS, colorStats, gridSpan, HALF, imageToColor, reach, reshape, SHAPES } from "../lib/color-mosaic";
 import { colorBookChecks, colorPageCount, printCost, interiorPageSize, liveBox } from "../lib/kdp-color";
 import type { BookInfo } from "../lib/kdp";
 import { COLOR_SIZES } from "../lib/color-mosaic";
@@ -44,6 +44,8 @@ test("KDP geometry: bleed page, margins, page count", () => {
   assert.ok(odd.x >= .5 && 8.5 - (odd.x + odd.w) >= .375 - 1e-9); // gutter left, trim edge at 8.5
   assert.ok(even.x - .125 >= .375 && 8.625 - (even.x + even.w) >= .5 - 1e-9); // trim starts at 0.125
   assert.ok(odd.y - .125 >= .375);
+  // Centred between the lines of Amazon's previewer: .5" at the spine, .25" outside.
+  assert.ok(Math.abs((odd.x - .5) - (8.25 - odd.x - odd.w)) < .001 && Math.abs((even.x - .375) - (8.125 - even.x - even.w)) < .001);
 });
 test("checks catch short books, repeats and bad ISBNs", () => {
   const info: BookInfo = { title: "A | B", subtitle: "", author: "X", trim: "8.5x11", paper: "bw-white", isbn: "9798307431727" };
@@ -56,7 +58,24 @@ test("every shape and size fills the printed page alike", () => {
   const live = liveBox("8.5x11", 210, 5);
   for (const size of Object.values(COLOR_SIZES)) for (const shape of SHAPES) {
     const [cols, rows] = size[shape], s = gridSpan({ shape, cols, rows }), pitch = Math.min(live.w / s.w, live.h / s.h);
-    assert.ok(s.w * pitch / live.w > .985 && s.h * pitch / live.h > .985 && (shape === "square" || rows % 2 === 1), `${shape} ${cols}x${rows}`);
+    assert.ok(s.w * pitch / live.w > .97 && s.h * pitch / live.h > .97 && (shape === "square" || rows % 2 === 1), `${shape} ${cols}x${rows}`);
+  }
+});
+test("by default a pencil colour in the artwork stays that colour", () => {
+  COLORS.forEach((c, k) => { if (k) assert.ok(colorStats(imageToColor(flat([[0, 0, 0], c.rgb, [255, 255, 255]]), "square")).used.includes(k), c.name); });
+  // Sunlit skin and stone: peach and cream, never yellow or orange.
+  const skin = colorStats(imageToColor(flat([[0, 0, 0], [252, 188, 130], [253, 220, 155], [255, 255, 255]]), "hexagon")).used.map(k => COLORS[k].name);
+  assert.deepEqual(skin, ["Black", "Cream", "Peach"]);
+});
+test("a painted picture keeps its colours in another cell shape", () => {
+  const left = (g: { shape: (typeof SHAPES)[number]; cols: number; rows: number }) => { const cells = Array<number>(g.cols * g.rows).fill(-1); eachCell(g, (i, x) => { cells[i] = x < g.cols / 2 ? 7 : 13; }); return { ...g, cells }; };
+  for (const a of SHAPES) for (const b of SHAPES) {
+    const [cols, rows] = COLOR_SIZES.large[a], g = left({ shape: a, cols, rows }), out = reshape(g, b, COLOR_SIZES.large[b]);
+    if (a === b) { assert.deepEqual(out, g); continue; }
+    let wrong = 0;
+    eachCell(out, (i, x) => { if (Math.abs(x / out.cols - .5) > .04 && out.cells[i] !== (x < out.cols / 2 ? 7 : 13)) wrong++; });
+    assert.equal(wrong, 0, `${a} to ${b}`);
+    assert.ok(out.cells.every((v, i) => !isSpare(out, i) || v === -1));
   }
 });
 test("a click finds the cell drawn there", () => {

@@ -5,6 +5,7 @@ import type {Pattern} from "./types";
 import {drawPdfSymbol} from "./pdf-symbols";
 import {backstitchCount,strokeBackstitch} from "./backstitch";
 import {fabricDimensions,frameFit,planChart,printSafe,sheetSize,validatePdfSettings,type ChartTile,type PdfSettings} from "./pdf-settings";
+import {measurementNumber} from "./measurement";
 import {MANROPE_REGULAR, MANROPE_BOLD} from "./fonts-manrope";
 import {CORMORANT_MEDIUM} from "./fonts-cormorant";
 import {brand,brandLabel,copyrightLine,rgbOf,themeFor} from "./brand";
@@ -134,7 +135,7 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
       // Stitches only, on plain white: no Aida hole texture behind the design.
       const canvas=renderPatternStitchCanvas(p,paletteRgb,tileSize,true),c2d=canvas.getContext("2d")!;
       c2d.globalCompositeOperation="destination-over";c2d.fillStyle="#ffffff";c2d.fillRect(0,0,canvas.width,canvas.height);
-      c2d.globalCompositeOperation="source-over";strokeBackstitch(c2d,p.backstitch,tileSize,0,0);
+      c2d.globalCompositeOperation="source-over";strokeBackstitch(c2d,p.backstitch,canvas.width/p.width,0,0); // big charts render below tileSize
       // Opaque RGB JPEG avoids huge PNG predictor/alpha streams in PDF viewers.
       doc.addImage(canvas.toDataURL("image/jpeg",.94),"JPEG",ox,oy,p.width*cell,p.height*cell);
       canvas.width=1;canvas.height=1;
@@ -192,7 +193,7 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
   }
   // A requested canvas (e.g. 10 x 14 in) is the full layout, blank fabric included: sizes are the finished piece.
   const chartWidth=p.canvas?p.width:stats.width,chartHeight=p.canvas?p.height:stats.height;
-  const fit=frameFit(chartWidth,chartHeight,p.fabricCount,over,hoopSpan(p),p.pdfSettings?.display).text;
+  const units=settings.units??p.pdfSettings?.units,fit=frameFit(chartWidth,chartHeight,p.fabricCount,over,hoopSpan(p),p.pdfSettings?.display,units).text;
   const kind=designs.length>1?`Design ${index+1} of ${designs.length} - Cross Stitch Pattern`:"Cross Stitch Pattern",size=`${chartWidth} stitches wide x ${chartHeight} stitches high`;
   // Fit line only when a hoop / frame was picked; a plain finished size (custom inches) gets none.
   const picked=!!p.pdfSettings?.display;
@@ -217,10 +218,11 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
 
   // Same two-decimal sizes as the editor (25 x 16.64), trailing zeros dropped: 10.5" x 14".
   const inch=(v:number)=>`${+v.toFixed(2)}"`;
-  const tableWidth=bodyWidth*(fable?1:.8),tableLeft=left+(bodyWidth-tableWidth)/2,widths=[tableWidth*.28,tableWidth*.34,tableWidth*.38];
+  const metric=units==="cm",cm=(v:number)=>measurementNumber(v,"cm");
+  const tableWidth=bodyWidth*(fable||metric?1:.8),tableLeft=left+(bodyWidth-tableWidth)/2,widths=(metric?[.14,.18,.18,.25,.25]:[.28,.34,.38]).map(w=>tableWidth*w);
   let y=tableTop+6,xx=tableLeft;
   bar(tableLeft,tableTop+1,tableWidth,8.6);
-  ["Fabric Count","Finished Size","Recommended Fabric"].forEach((v,i)=>{text(v,fable?xx+2:xx+widths[i]/2,y,9,fable?"left":"center",true,"Manrope",BAR_INK);xx+=widths[i];});
+  (metric?["Fabric Count","Finished Size","Finished (cm)","Recommended Fabric","Fabric (cm)"]:["Fabric Count","Finished Size","Recommended Fabric"]).forEach((v,i)=>{text(v,fable?xx+2:xx+widths[i]/2,y,9,fable?"left":"center",true,"Manrope",BAR_INK);xx+=widths[i];});
   y+=8;
   // The row for the project's own fabric count (and over) is bold. Each row states the "over" its sizes are computed with.
   for(const [row,[count,rowOver]] of rowsForSize.entries()){
@@ -228,14 +230,15 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
     rowBand(tableLeft,y-4.4,tableWidth,7,own?GOLD:row%2?STRIPE:WHITE);
     const finished=fabricDimensions(chartWidth,chartHeight,count,rowOver,0),cut=fabricDimensions(chartWidth,chartHeight,count,rowOver,settings.marginInches);
     xx=tableLeft;
-    [sizeRowLabel(count,rowOver),`${inch(finished.inchesWidth)} x ${inch(finished.inchesHeight)}`,`${inch(cut.cutWidth)} x ${inch(cut.cutHeight)}`].forEach((v,i)=>{
+    const sizes=([[finished.inchesWidth,finished.inchesHeight],[cut.cutWidth,cut.cutHeight]]).flatMap(([w,h])=>[`${inch(w)} x ${inch(h)}`,...(metric?[`${cm(w)} x ${cm(h)} cm`]:[])]);
+    [sizeRowLabel(count,rowOver),...sizes].forEach((v,i)=>{
       text(v,fable?xx+2:xx+widths[i]/2,y+(fable?.2:0),8.5,fable?"left":"center",count===p.fabricCount&&rowOver===over);
       xx+=widths[i];
     });
     y+=7;
   }
   const margin=Number.isInteger(settings.marginInches)?String(settings.marginInches):settings.marginInches.toFixed(2).replace(/0$/,"");
-  note(`Recommended fabric includes a ${margin}" margin on all sides for framing.`,y+2,7);
+  note(`Recommended fabric includes a ${margin}"${metric?` (${cm(settings.marginInches)} cm)`:""} margin on all sides for framing.`,y+2,7);
 
   // Blends sharing a thread sit together (all the 841+… blends), then the single threads.
   const used=groupKeyEntries(p.palette.map((thread,index)=>({thread,index,count:stats.counts[index]})).filter(t=>t.count),

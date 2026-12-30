@@ -4,7 +4,8 @@
 import { LINEN } from "./fabric-color";
 import { patternStats } from "./pattern";
 import { stitchIntoPhoto, type Fabric } from "./mockup";
-import { frameFit } from "./pdf-settings";
+import { measurementNumber } from "./measurement";
+import { frameFit, sizeArticle } from "./pdf-settings";
 import { pill, seal, setTheme, tracked } from "./listing-graphics";
 import { brand } from "./brand";
 import { createGrid, GRID_WALL } from "./listing-grid";
@@ -93,7 +94,8 @@ export function renderHandCover(input: Pattern, id: HandCoverId, size: number, p
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
   // The facts under the photo, from the pattern itself.
   const stats = patternStats(p), over = p.pdfSettings?.stitchingOver ?? 1, fit = frameFit(stats.width, stats.height, p.fabricCount, over, undefined, p.pdfSettings?.display);
-  const size2 = fit.frame ? `Fits ${/^(8|11|18)$/.test(String(fit.frame[0])) ? "an" : "a"} ${fit.frame[0]}x${fit.frame[1]} frame` : `${stats.inchesWidth.toFixed(1)} x ${stats.inchesHeight.toFixed(1)} in`;
+  const units = p.pdfSettings?.units ?? "in", framed = fit.frame?.map(n => measurementNumber(n, units)).join("x");
+  const size2 = framed ? `Fits ${sizeArticle(framed)} ${framed}${units === "cm" ? " cm" : ""} frame` : `${stats.inchesWidth.toFixed(1)} x ${stats.inchesHeight.toFixed(1)} in`;
   const rows: [string, string][] = [
     [size2, `on ${p.fabricCount} ct${over > 1 ? ` over ${over}` : " Aida"}`],
     [`${stats.usedColors} DMC colors`, p.palette.some(t => t.half) ? "colour + B&W charts" : "full cross stitches"],

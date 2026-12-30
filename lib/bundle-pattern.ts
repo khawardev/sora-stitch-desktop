@@ -19,8 +19,8 @@ export type BundleDesign = {
   pattern?: Pattern; error?: string; edited?: boolean; editorSettings?: ConversionSettings; draft?: KdpEditorDraft;
 };
 // `autoNameFor`: set when AI wrote the name, to the design titles it was written from. A typed name has none and is kept.
-// `coverText`: the cover's heading once edited.
-export type BundleProject = { name: string; autoNameFor?: string; coverText?: string; defaults: BundleSettings; designs: BundleDesign[]; cover: string | null; photos: { id: string; src: string }[] };
+// `coverText`: the cover's heading once edited. `coverCount`: the artworks AI counted in the cover photo, used while there are no designs.
+export type BundleProject = { name: string; autoNameFor?: string; coverText?: string; coverCount?: number; defaults: BundleSettings; designs: BundleDesign[]; cover: string | null; photos: { id: string; src: string }[] };
 
 // The first photo is always the 3:4 cover; the rest follow their own shape (photoRatio).
 export const withCover = (p: BundleProject): BundleProject => p.cover || !p.photos.length ? p : { ...p, cover: p.photos[0].src, photos: p.photos.slice(1) };
@@ -41,12 +41,14 @@ export function movePhoto(p: BundleProject, from: number, to: number): BundlePro
 export function coverHeading(count: number, name: string, patterns: Pattern[]) {
   const sizes = patterns.map(p => p.canvas ?? trimPattern(p)), w = Math.max(...sizes.map(s => s.width)), h = Math.max(...sizes.map(s => s.height));
   const size = sizes.length ? `\n${sizes.every(s => s.width === w && s.height === h) ? "" : "Up to "}${w} x ${h} stitches` : "";
-  return `${count} ● ${name.trim() || "Cross stitch patterns"}${size}`.toUpperCase();
+  return `${count ? `${count} ● ` : ""}${name.trim() || "Cross stitch patterns"}${size}`.toUpperCase();
 }
-// An edited cover text keeps counting the designs: its first number follows the count when it stands before "●" or was the
-// count until now (`was`). Any other number ("12 Days of Christmas") is left alone.
-export const countCover = (text: string, count: number, was = count) =>
-  text.replace(/^(\s*)(\d+)(?=(\s*●)?)/, (all, space, number, dot) => dot || Number(number) === was ? `${space}${count}` : all);
+// The number on the cover: the designs, or the artworks in the cover photo while there are none (0 = not known).
+export const shownCount = (p: BundleProject) => p.designs.length || p.coverCount || 0;
+// An edited cover text keeps counting the designs: its first number follows the count when it was the count until now (`was`),
+// or stands before "●" and no count was known. Any other number (a typed one, "12 Days of Christmas") is left alone, and it never becomes 0.
+export const countCover = (text: string, count: number, was: number) => !count ? text :
+  text.replace(/^(\s*)(\d+)(?=(\s*●)?)/, (all, space, number, dot) => Number(number) === was || (dot && !was) ? `${space}${count}` : all);
 // The typed heading as drawn: capitals, without blank lines (each line moves the photo down).
 export const typedHeading = (text: string) => text.split("\n").map(l => l.trim()).filter(Boolean).join("\n").toUpperCase();
 

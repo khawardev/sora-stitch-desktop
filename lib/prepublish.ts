@@ -114,7 +114,7 @@ export async function prepublishCheck(input:Pattern,override?:Partial<PdfSetting
   checks.push({name:"Copyright footer on every page",pass:texts.every(t=>t.replace(/\s+/g," ").includes(footer)),detail:footer});
 
   if(Math.max(chartW,chartH)>MAX_SIDE_STITCHES)warnings.push(`Design is ${chartW} x ${chartH} stitches: over ${MAX_SIDE_STITCHES} on a side.`);
-  const fit=frameFit(chartW,chartH,p.fabricCount,over,hoopSpan(p),p.pdfSettings?.display).text;
+  const fit=frameFit(chartW,chartH,p.fabricCount,over,hoopSpan(p),p.pdfSettings?.display,p.pdfSettings?.units).text;
   const inches=(n:number)=>+(n*over/p.fabricCount).toFixed(1);
   const summary=[
     `Stitch size: ${chartW} x ${chartH} stitches (${inches(chartW)} x ${inches(chartH)} in on ${p.fabricCount} ct${over>1?` over ${over}`:""})`,

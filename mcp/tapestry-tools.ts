@@ -138,7 +138,7 @@ export function registerTapestryTools<R>({ tool, ok, thumb, readSource, pixelsFr
     return ok({ ...files, coloursUsed: colours, ...summary(p), next: "Check the preview. Fix stitches with edit_tapestry_pattern (or change colours/width and convert again), name the yarns (op yarn), then create_tapestry_pdf." }, [await thumb(img)]);
   });
 
-  tool("edit_tapestry_pattern", "Edit a tapestry crochet chart (.tapestry.json): set stitches to a colour by points or rectangle, replace one colour with another, mirror a half, flip, add a border (op frame: solid, corner triangles, striped corners, stepped corners, double line, dotted), clean up stray stitches, rename/recolour a colour or set its yarn line, add a colour. Coordinates: column 1 = LEFT, row 1 = BOTTOM. Colours no stitch uses are dropped from the key. Saves a new version (earlier files are the undo history); package: true also rebuilds the customer package.", {
+  tool("edit_tapestry_pattern", "Edit a tapestry crochet chart (.tapestry.json): set stitches to a colour by points or rectangle, replace one colour with another, mirror a half, flip, add a border (op frame: solid, stepped corners, double line, dotted), clean up stray stitches, rename/recolour a colour or set its yarn line, add a colour. Coordinates: column 1 = LEFT, row 1 = BOTTOM. Colours no stitch uses are dropped from the key. Saves a new version (earlier files are the undo history); package: true also rebuilds the customer package.", {
     file: z.string(),
     ops: z.array(opSchema).max(200).default([]),
     package: z.boolean().default(false),

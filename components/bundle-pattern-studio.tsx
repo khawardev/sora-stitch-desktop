@@ -18,7 +18,7 @@ import { jsonBody } from "@/lib/api-client";
 import { deleteBrowserArtwork, getBrowserArtwork } from "@/lib/artwork-browser";
 import { brand, writesSeo } from "@/lib/brand";
 import { needsName } from "@/lib/tapestry-seo";
-import { BUNDLE_DEFAULTS, BUNDLE_SIZES, DEFAULT_PATTERN_NAME, ETSY_MAX_FILES, ORDER_DEFAULTS, bundleConversion, bundleSize, countCover, coverHeading, customSize, loadBundle, movePhoto, photoRatio, saveBundle, splitDeliverables, typedHeading, uniqueSlugs, withCover, withDisplay, type BundleDesign, type BundleKey, type BundleProject, type BundleSettings } from "@/lib/bundle-pattern";
+import { BUNDLE_DEFAULTS, BUNDLE_SIZES, DEFAULT_PATTERN_NAME, ETSY_MAX_FILES, ORDER_DEFAULTS, bundleConversion, bundleSize, countCover, coverHeading, customSize, loadBundle, movePhoto, photoRatio, saveBundle, shownCount, splitDeliverables, typedHeading, uniqueSlugs, withCover, withDisplay, type BundleDesign, type BundleKey, type BundleProject, type BundleSettings } from "@/lib/bundle-pattern";
 import { bundleFactsFor } from "@/lib/bundle-seo";
 import { loadCanvasFonts } from "@/lib/canvas-fonts";
 import { convertAsync } from "@/lib/convert-async";
@@ -84,15 +84,29 @@ async function post(url: string, body: unknown) {
   return data;
 }
 
+const inchesText = (width: number, height: number) => `${+width.toFixed(2)} × ${+height.toFixed(2)} in`;
+// The size a design was given in the editor, when it is no longer the one picked on its card.
+function editedSize(d: BundleDesign) {
+  if (!d.edited || !d.pattern) return undefined;
+  const s = patternStats(d.pattern), width = +s.chartInchesWidth.toFixed(2), height = +s.chartInchesHeight.toFixed(2), picked = bundleSize(d.settings.size);
+  return Math.abs(width - picked.width) > 0.1 || Math.abs(height - picked.height) > 0.1 ? { width, height } : undefined;
+}
+function sizeLine(p: Pattern) {
+  const s = patternStats(p);
+  return `${inchesText(s.chartInchesWidth, s.chartInchesHeight)} on ${p.fabricCount} count · ${s.chartWidth} × ${s.chartHeight} stitches · ${s.usedColors} colours`;
+}
+
 // A finished size: a preset or any width × height. `inherit` adds a first choice that follows the page's size (value "").
-function SizeSelect({ value, inherit, disabled, label, onChange }: { value: string; inherit?: string; disabled: boolean; label: string; onChange: (size: string) => void }) {
-  const custom = value.startsWith("custom-"), { width, height } = bundleSize(value || inherit || "");
+// `edited`: the design was resized in the editor, so its real size is shown until another one is picked.
+function SizeSelect({ value, inherit, edited, disabled, label, onChange }: { value: string; inherit?: string; edited?: { width: number; height: number }; disabled: boolean; label: string; onChange: (size: string) => void }) {
+  const custom = !edited && value.startsWith("custom-"), { width, height } = edited ?? bundleSize(value || inherit || "");
   const commit = (w: number, h: number) => {
     const inches = (n: number, old: number) => n > 0 ? Math.max(1, Math.min(80, Math.round(n * 100) / 100)) : old;
     onChange(customSize(inches(w, width), inches(h, height)));
   };
   return <>
-    <Select aria-label={label} value={custom ? "custom" : value} disabled={disabled} onChange={e => e.target.value === "custom" ? commit(width, height) : onChange(e.target.value)}>
+    <Select aria-label={label} value={edited ? "edited" : custom ? "custom" : value} disabled={disabled} onChange={e => e.target.value === "custom" ? commit(width, height) : onChange(e.target.value)}>
+      {edited ? <option value="edited">{inchesText(width, height)} · edited</option> : null}
       {inherit ? <option value="">Same as all · {bundleSize(inherit).label}</option> : null}
       {BUNDLE_SIZES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
       <option value="custom">Custom size…</option>
@@ -121,7 +135,9 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
   // The latest project, for async work that finishes after more edits.
   const live = useRef(project), started = useRef(false), saved = useRef<BundleProject | null>(null), converting = useRef(false);
   const update = (change: (p: BundleProject) => BundleProject) => {
-    const was = live.current.designs.length, next = change(live.current), count = next.designs.length;
+    const before = live.current, changed = change(before), was = shownCount(before);
+    // A new cover photo is counted again.
+    const next = changed.cover !== before.cover && changed.coverCount === before.coverCount ? { ...changed, coverCount: undefined } : changed, count = shownCount(next);
     live.current = next.coverText && count !== was ? { ...next, coverText: countCover(next.coverText, count, was) } : next;
     setProject(live.current);
   };
@@ -138,7 +154,7 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
       try { stored = await loadBundle(storeKey); }
       // Not marked loaded, so an unreadable bundle is never saved over with an empty one.
       catch (e) { setError(`Your saved bundle could not be opened: ${message(e)} Reload to try again.`); return; }
-      if (stored) { const opened = stored; update(() => withCover(opened)); }
+      if (stored) { live.current = withCover(stored); setProject(live.current); } // not update(): a typed number stays
       // Designs sent from other pages, and the old listing, belong to the bundle.
       if (!custom) try {
         const old = await readOldListing();
@@ -184,11 +200,21 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
     });
   }, [loaded, designs]);
 
+  // No designs yet: the cover's number comes from its photo. A failed count is tried again on the next visit.
+  const uncounted = loaded && !custom && !designs.length && project.coverCount === undefined ? cover : null, counted = useRef<string | null>(null);
+  useEffect(() => {
+    if (!uncounted || counted.current === uncounted) return;
+    counted.current = uncounted;
+    void jpegDataUrl(uncounted, 1024).then(image => post("/api/bundle/count", { image })).then(({ count }) => {
+      if (live.current.cover === uncounted) update(p => ({ ...p, coverCount: count }));
+    }).catch(() => {});
+  }, [uncounted]);
+
   // The uploaded photos as they will look in the listing folder.
-  const wordsFor = (p: BundleProject) => p.coverText ?? coverHeading(p.designs.length, p.name, p.designs.flatMap(d => d.pattern ?? []));
+  const wordsFor = (p: BundleProject) => p.coverText ?? coverHeading(shownCount(p), p.name, p.designs.flatMap(d => d.pattern ?? []));
   const shop = brand().name, coverWords = wordsFor(project), heading = typedHeading(coverWords);
   // The heading comes from the live project: packaging may have just named the bundle.
-  const listingPhoto = async (src: string, isCover: boolean, size = 2000) => { await loadCanvasFonts(); const img = await openImage(src); return renderTapestryHero(null, img, size, !isCover, shop, typedHeading(wordsFor(live.current)), 4 / 3, photoRatio(img.naturalWidth, img.naturalHeight)); };
+  const listingPhoto = async (src: string, isCover: boolean, size = 2000) => { await loadCanvasFonts(); const img = await openImage(src); return renderTapestryHero(null, img, size, !isCover, shop, typedHeading(wordsFor(live.current)), 4 / 3, photoRatio(img.naturalWidth, img.naturalHeight), isCover); };
   useEffect(() => {
     let on = true;
     // Waits for a pause in typing the cover text.
@@ -438,12 +464,12 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
                 </div>
                 <Input aria-label={`Name of pattern ${i + 1}`} placeholder={custom ? DEFAULT_PATTERN_NAME : undefined} value={d.title} maxLength={60} disabled={busy} onChange={e => patch(d.id, { title: e.target.value, named: Boolean(e.target.value.trim()) })} />
                 {custom ? <>
-                  <SizeSelect label={`Size of pattern ${i + 1}`} value={d.own?.size ?? ""} inherit={defaults.size} disabled={busy} onChange={size => changeOwn(d, { size: size || undefined })} />
+                  <SizeSelect label={`Size of pattern ${i + 1}`} value={d.own?.size ?? ""} inherit={defaults.size} edited={editedSize(d)} disabled={busy} onChange={size => changeOwn(d, { size: size || undefined })} />
                   <Select aria-label={`Colours of pattern ${i + 1}`} value={d.own?.colors ?? ""} disabled={busy} onChange={e => changeOwn(d, { colors: Number(e.target.value) || undefined })}>
                     <option value="">Same as all · {defaults.colors} DMC colours</option>{COLOURS.map(c => <option key={c} value={c}>{c} DMC colours</option>)}
                   </Select>
                 </> : null}
-                {d.pattern ? <p className="text-sm text-muted-foreground tabular-nums">{d.pattern.width} × {d.pattern.height} stitches · {patternStats(d.pattern).usedColors} colours{d.edited ? " · edited" : ""}</p> : null}
+                {d.pattern ? <p className="text-sm text-muted-foreground tabular-nums">{custom ? sizeLine(d.pattern) : `${d.pattern.width} × ${d.pattern.height} stitches · ${patternStats(d.pattern).usedColors} colours`}{d.edited ? " · edited" : ""}</p> : null}
                 <div className="flex items-center gap-1">
                   <Button size="sm" variant="outline" className="min-w-0 flex-1" disabled={!d.pattern || pending || busy} onClick={() => setEditing(d.id)}><PencilRuler />Edit pattern</Button>
                   <Button size="icon-sm" variant="ghost" aria-label={`Download preview of ${d.title}`} title="Download preview image" disabled={!d.pattern || busy} onClick={() => void run(async () => downloadBlob(await (await fetch(previewPng(d.pattern!))).blob(), `${safeFilename(d.title)}-preview.png`))}><Download /></Button>
@@ -474,8 +500,8 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
           </ToolPanel>
           {cover ? <ToolDisclosure open title="Hero photo previews">
             <label className="grid gap-1 text-base">Text on cover<Textarea className="uppercase" value={coverWords} maxLength={120} disabled={busy} onChange={e => update(p => ({ ...p, coverText: e.target.value }))}
-              onBlur={() => update(p => p.coverText === undefined ? p : { ...p, coverText: p.coverText.trim() ? countCover(p.coverText, p.designs.length) : undefined })} /></label>
-            <Hint>The number before ● follows your designs. Clear the text to get the default back.</Hint>
+              onBlur={() => update(p => p.coverText === undefined ? p : { ...p, coverText: p.coverText.trim() ? p.coverText : undefined })} /></label>
+            <Hint>The number counts your designs, or the artworks in the cover photo while there are none. Type another to keep it. Clear the text to get the default back.</Hint>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => { setError(""); setRendered({ cover: "", photos: {} }); setRedraw(n => n + 1); }}><Refresh />Refresh previews</Button>
             <Hint>Drag photos to change their order. The first one is the cover.</Hint>
             <ul className="grid grid-cols-2 items-start gap-2">

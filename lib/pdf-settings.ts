@@ -1,3 +1,4 @@
+import {measurementNumber,type MeasurementUnit} from "./measurement";
 export type PdfSettings = {
   paperSize: "a4" | "letter";
   chartCellSize: 3 | 4 | 5;
@@ -14,6 +15,8 @@ export type PdfSettings = {
   // The hoop, Q-Snap or frame picked in the editor (inches, width × height): the PDF cover names it instead of the
   // nearest stock size, as long as the design still fits it.
   display?: PickedDisplay;
+  // The unit picked in the editor. "cm": the cover names the hoop / frame in cm and the size table gains cm columns.
+  units?: MeasurementUnit;
 };
 export type PickedDisplay = { kind: "frame" | "hoop" | "qsnap"; width: number; height: number };
 export const CHART_PAGE_CHOICES = [1, 2, 4, 6, 9, 12, 16] as const;
@@ -25,7 +28,7 @@ export function validatePdfSettings(value: unknown): PdfSettings {
   if(value===undefined)return {...DEFAULT_PDF_SETTINGS};
   if(!value||typeof value!=="object")throw new Error("Invalid PDF settings.");
   const p=value as PdfSettings;
-  if(!["a4","letter"].includes(p.paperSize)||![3,4,5].includes(p.chartCellSize)||!["both","colour","bw"].includes(p.chartMode)||!Number.isFinite(p.marginInches)||p.marginInches<0||p.marginInches>6||![1,2].includes(p.stitchingOver)||typeof p.shopName!=="string"||p.shopName.length>80||(p.shopUrl!==undefined&&(typeof p.shopUrl!=="string"||p.shopUrl.length>120))||!["stitches","code"].includes(p.flossOrder)||(p.chartPages!==undefined&&p.chartPages!==0&&!(CHART_PAGE_CHOICES as readonly number[]).includes(p.chartPages))||(p.display!==undefined&&(!["frame","hoop","qsnap"].includes(p.display.kind)||![p.display.width,p.display.height].every(v=>Number.isFinite(v)&&v>=2&&v<=60))))throw new Error("Invalid PDF settings. Check paper, chart size and fabric margin.");
+  if(!["a4","letter"].includes(p.paperSize)||![3,4,5].includes(p.chartCellSize)||!["both","colour","bw"].includes(p.chartMode)||!Number.isFinite(p.marginInches)||p.marginInches<0||p.marginInches>6||![1,2].includes(p.stitchingOver)||typeof p.shopName!=="string"||p.shopName.length>80||(p.shopUrl!==undefined&&(typeof p.shopUrl!=="string"||p.shopUrl.length>120))||!["stitches","code"].includes(p.flossOrder)||(p.chartPages!==undefined&&p.chartPages!==0&&!(CHART_PAGE_CHOICES as readonly number[]).includes(p.chartPages))||(p.units!==undefined&&!["in","cm"].includes(p.units))||(p.display!==undefined&&(!["frame","hoop","qsnap"].includes(p.display.kind)||![p.display.width,p.display.height].every(v=>Number.isFinite(v)&&v>=2&&v<=60))))throw new Error("Invalid PDF settings. Check paper, chart size and fabric margin.");
   return {...p};
 }
 export type ChartTile = {sx:number;sy:number;cols:number;rows:number};
@@ -80,7 +83,9 @@ export function fabricDimensions(width:number,height:number,count:number,over:nu
 const HOOPS=[3,4,5,6,7,8,9,10,12,14];
 export const HOOP_PAD=.75;
 const FRAMES:[number,number][]=[[4,6],[5,7],[8,8],[8,10],[11,14],[12,12],[12,16],[16,20],[18,24],[20,24]];
-export function frameFit(width:number,height:number,count:number,over=1,span=Math.hypot(width,height),picked?:PickedDisplay){
+// "a" or "an" before a written size: an 8-inch, an 11.81×11.81, an 80 cm.
+export const sizeArticle=(size:string)=>/^(8|1[18](?!\d))/.test(size)?"an":"a";
+export function frameFit(width:number,height:number,count:number,over=1,span=Math.hypot(width,height),picked?:PickedDisplay,units:MeasurementUnit="in"){
   const {inchesWidth:w,inchesHeight:h}=fabricDimensions(width,height,count,over,0),pad=.5;
   // The picked hoop / frame, by the editor's own rule (hoop: the design's width and height 1 inch under it; frame: ½ inch;
   // Q-Snap: 1 inch), only while the design still fits it (a later resize falls back to the stock sizes).
@@ -90,7 +95,7 @@ export function frameFit(width:number,height:number,count:number,over=1,span=Mat
   const found=FRAMES.find(([a,b])=>w+pad<=a&&h+pad<=b||w+pad<=b&&h+pad<=a),stock=found&&(w>h?[found[1],found[0]] as [number,number]:found);
   const frame=fits&&picked.kind!=="hoop"?[picked.width,picked.height] as [number,number]:stock;
   const on=over===1?`${count} ct`:`${count} ct over ${over}`;
-  const an=(n:number)=>n===8||n===11||n===18?"an":"a";
-  const parts=[hoop&&`${an(hoop)} ${hoop}-inch hoop`,frame&&`${an(frame[0])} ${frame[0]}×${frame[1]} ${fits&&picked.kind==="qsnap"?"Q-Snap":"frame"}`].filter(Boolean);
-  return {hoop,frame,text:parts.length?`Fits ${parts.join(" or ")} on ${on}`:`Larger than a 20×24 frame on ${on}`};
+  const num=(inches:number)=>measurementNumber(inches,units),cm=units==="cm",named=(size:string)=>`${sizeArticle(size)} ${size}`;
+  const parts=[hoop&&`${named(num(hoop))}${cm?" cm":"-inch"} hoop`,frame&&`${named(`${num(frame[0])}×${num(frame[1])}`)}${cm?" cm":""} ${fits&&picked.kind==="qsnap"?"Q-Snap":"frame"}`].filter(Boolean);
+  return {hoop,frame,text:parts.length?`Fits ${parts.join(" or ")} on ${on}`:`Larger than a ${num(20)}×${num(24)}${cm?" cm":""} frame on ${on}`};
 }

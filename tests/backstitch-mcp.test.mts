@@ -30,3 +30,23 @@ test("add_backstitch traces lines and can erase crosses", async () => {
   assert.ok(p.cells.every((c: number) => c === -1));
   assert.equal(p.backstitch.thread.code, "3371");
 });
+
+test("PDF cover draws backstitch on its own squares, on charts too big for full-size tiles", async () => {
+  const { createPatternPdf } = await import("../lib/pdf.ts"), { jsPDF } = await import("jspdf"), { DMC } = await import("../lib/pattern.ts"), { BACKSTITCH_DEFAULTS } = await import("../lib/backstitch.ts");
+  const images: string[] = [], events = (jsPDF as unknown as { API: { events: unknown[] } }).API.events;
+  const hook = ["initialized", function (this: Record<string, (...a: unknown[]) => unknown>) { const add = this.addImage; this.addImage = (...a) => { images.push(String(a[0])); return add.apply(this, a); }; }];
+  events.push(hook);
+  const width = 200, height = 250, cells = new Array(width * height).fill(-1); cells[0] = 0;
+  // One line down the middle of the chart: it must be down the middle of the cover picture too.
+  createPatternPdf({ version: 1, title: "Big", width, height, cells, palette: [DMC[0]], fabricCount: 14, strands: 2, notes: "", testStitched: false,
+    backstitch: { paths: [[100, 50, 100, 200]], thread: DMC.find(t => t.code === "310")!, strands: 2, settings: BACKSTITCH_DEFAULTS } });
+  events.splice(events.indexOf(hook), 1);
+  let covers = 0;
+  for (const image of images.filter(i => i.startsWith("data:image/jpeg"))) {
+    const { data, info } = await sharp(Buffer.from(image.split(",")[1], "base64")).greyscale().raw().toBuffer({ resolveWithObject: true });
+    if (Math.abs(info.width / info.height - width / height) > .01) continue;
+    const row = Math.floor(info.height / 2), dark = [...Array(info.width).keys()].filter(x => data[(row * info.width + x) * info.channels] < 128);
+    assert.ok(dark.length && dark.every(x => Math.abs(x / info.width - .5) < .01), `line at ${dark.map(x => (x / info.width).toFixed(2))}`); covers++;
+  }
+  assert.ok(covers > 0, "cover picture found");
+});

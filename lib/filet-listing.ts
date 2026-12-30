@@ -5,8 +5,9 @@
 import { bar, card, frame, label, orderGuide, setTheme, tracked } from "./listing-graphics";
 import { createGrid } from "./listing-grid";
 import { planFiletPages } from "./filet-pdf";
-import { BLOCK, chartSymbols, filetComplexity, filetStats, gaugeText, rowRuns, runText, type FiletPattern } from "./filet";
+import { BLOCK, chartSymbols, filetComplexity, filetStats, gaugeText, otsu, rowRuns, runText, type FiletPattern } from "./filet";
 import { brand } from "./brand";
+import { renderTapestryHero, subjectBox } from "./tapestry-listing";
 
 export const FILET_LISTING = [
   { id: "info-included", label: "What's included" },
@@ -210,4 +211,44 @@ export function renderFiletListing(p: FiletPattern, id: FiletListingId, S = 2000
     ctx.fillStyle = look.barInk; ctx.font = `600 ${S * 0.018}px ${SANS}`; ctx.textBaseline = "middle"; tracked(ctx, t.toUpperCase(), strip.x + strip.w / 2, strip.y + strip.h / 2, S * 0.004);
   });
   return c;
+}
+
+// The hero covers from the seller's photo, centred on the crocheted piece.
+export const renderFiletHero = (photo: CanvasImageSource & { width: number; height: number }, size: number, square: boolean, shop: string) =>
+  renderTapestryHero(null, photo, size, square, shop, FILET_HERO_HEADING, undefined, undefined, undefined, meshBox(photo));
+
+// The filet piece's box in the photo. Its open mesh is the only thing in a room with fine detail both across and down all
+// over, so window frames, table edges and plants don't mislead it (they do mislead subjectBox, made for tapestry on a
+// plain wall, which is still used when no mesh is found).
+export function meshBox(photo: CanvasImageSource & { width: number; height: number }) {
+  const B = 16, k = 960 / Math.max(photo.width, photo.height), W = Math.max(1, Math.floor(photo.width * k / B)), H = Math.max(1, Math.floor(photo.height * k / B)), w = W * B, h = H * B;
+  const { ctx } = newCanvas(w, h);
+  ctx.drawImage(photo, 0, 0, w, h);
+  const d = ctx.getImageData(0, 0, w, h).data, light = Float32Array.from({ length: w * h }, (_, i) => 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]);
+  // Detail per 16-pixel block: how much a pixel stands out from those 4 away, across and down (an edge only does one).
+  const detail = new Float32Array(W * H);
+  for (let y = 4; y < h - 4; y++) for (let x = 4; x < w - 4; x++) {
+    const i = y * w + x, across = Math.abs(2 * light[i] - light[i - 4] - light[i + 4]), down = Math.abs(2 * light[i] - light[i - 4 * w] - light[i + 4 * w]);
+    detail[Math.floor(y / B) * W + Math.floor(x / B)] += Math.min(60, Math.min(across, down) + 0.25 * Math.max(across, down));
+  }
+  const near = (i: number) => { const x = i % W, y = (i - x) / W, out: number[] = []; for (let Y = Math.max(0, y - 1); Y <= Math.min(H - 1, y + 1); Y++) for (let X = Math.max(0, x - 1); X <= Math.min(W - 1, x + 1); X++) out.push(Y * W + X); return out; };
+  const smooth = detail.map((_, i) => { const n = near(i); return n.reduce((s, j) => s + detail[j], 0) / n.length; }), max = smooth.reduce((a, b) => Math.max(a, b), 1);
+  const level = smooth.map(v => v / max * 255), cut = otsu(level), seen = new Set<number>();
+  // The largest connected area of detail.
+  let mesh: number[] = [];
+  level.forEach((v, start) => {
+    if (v <= cut || seen.has(start)) return;
+    const area = [start]; seen.add(start);
+    for (const i of area) for (const j of near(i)) if (level[j] > cut && !seen.has(j)) { seen.add(j); area.push(j); }
+    if (area.length > mesh.length) mesh = area;
+  });
+  // Its sides: the first and last columns and rows at least half as full as the well-filled ones (a plant touching it is thinner).
+  const sides = (n: number, at: (i: number) => number) => {
+    const count = new Array<number>(n).fill(0); for (const i of mesh) count[at(i)]++;
+    const enough = [...count].sort((a, b) => b - a)[Math.floor(n * 0.15)] / 2, on = (v: number) => v > 0 && v >= enough;
+    return [count.findIndex(on), n - [...count].reverse().findIndex(on)];
+  };
+  const [x0, x1] = sides(W, i => i % W), [y0, y1] = sides(H, i => Math.floor(i / W)), sx = photo.width / W, sy = photo.height / H;
+  if (mesh.length < W * H * 0.08 || mesh.length < (x1 - x0) * (y1 - y0) * 0.6) return subjectBox(photo);
+  return { x: x0 * sx, y: y0 * sy, w: (x1 - x0) * sx, h: (y1 - y0) * sy, cx: (x0 + x1) / 2 * sx, cy: (y0 + y1) / 2 * sy };
 }

@@ -49,6 +49,7 @@ test("the cover text: the default, and typed lines in capitals without blank lin
   assert.equal(coverHeading(16, "Christmas Ornaments", [p, p]), "16 ● CHRISTMAS ORNAMENTS\n56 X 56 STITCHES");
   assert.equal(coverHeading(2, "Set", [p, chart(84, 40)]), "2 ● SET\nUP TO 84 X 56 STITCHES");
   assert.equal(coverHeading(3, " ", []), "3 ● CROSS STITCH PATTERNS");
+  assert.equal(coverHeading(0, "Set", []), "SET");
   assert.equal(typedHeading(" 16 Cozy \n\nPatterns\n"), "16 COZY\nPATTERNS");
 });
 test("an edited cover text keeps the number of designs", () => {
@@ -56,6 +57,9 @@ test("an edited cover text keeps the number of designs", () => {
   assert.equal(countCover("16 Winter\nPatterns", 17, 16), "17 Winter\nPatterns");
   assert.equal(countCover("12 Days of Christmas", 17, 16), "12 Days of Christmas");
   assert.equal(countCover("Winter 16", 17, 16), "Winter 16");
+  assert.equal(countCover("16 ● Winter", 0, 16), "16 ● Winter");
+  assert.equal(countCover("0 ● Winter", 16, 0), "16 ● Winter");
+  assert.equal(countCover("20 ● Winter", 17, 16), "20 ● Winter");
 });
 test("same names never share a file name, and typed sizes read back", () => {
   assert.deepEqual(uniqueSlugs(["Rose", "rose!", "Rose 2", "Rose", "\u0642\u0637\u0629"]), ["rose", "rose-2", "rose-2-2", "rose-3", "cross-stitch-pattern"]);

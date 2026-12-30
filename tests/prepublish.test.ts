@@ -120,6 +120,22 @@ test("PDF branding: account brand replaces SoraStitch; a pattern's own shop name
   }finally{setBrandSource(()=>undefined);}
 });
 
+test("a frame picked in cm: cover and pre-publish line in cm, size table in inches and cm",async()=>{
+  const p=blocks(75,75);p.pdfSettings={...validatePdfSettings(undefined),units:"cm",display:{kind:"frame",width:15/2.54,height:15/2.54}};
+  const cover=(await pdfText(p))[0];
+  assert.match(cover,/15×15 cm frame on 14 ct/);
+  assert.match(cover,/5\.36" x 5\.36"/);assert.match(cover,/13\.61 x 13\.61 cm/);assert.match(cover,/28\.85 x 28\.85 cm/);
+  assert.match(cover,/3" \(7\.62 cm\) margin/);
+  const report=await prepublishCheck(p);
+  assert.ok(report.checks.find(c=>c.name==="Fits A4 and US Letter")?.pass);assert.match(report.summary,/15×15 cm frame/);
+  p.pdfSettings.units="in";
+  const inches=(await pdfText(p))[0];
+  assert.match(inches,/5\.91×5\.91 frame on 14 ct/);assert.doesNotMatch(inches,/ cm/);
+  assert.equal(frameFit(158,158,14,1,undefined,{kind:"frame",width:30/2.54,height:30/2.54},"cm").text,"Fits a 30×30 cm frame on 14 ct");
+  assert.equal(frameFit(70,70,14,1,70,{kind:"hoop",width:20/2.54,height:20/2.54},"cm").text,"Fits a 20 cm hoop or a 20.32×20.32 cm frame on 14 ct");
+  assert.throws(()=>validatePdfSettings({...DEFAULT_PDF_SETTINGS,units:"mm"}));
+});
+
 test("frame fit: frames get ½ inch of room, hoops hold the farthest stitch (corners) with ¾ inch of room",()=>{
   // 60 x 90 full rectangle on 14 ct: 4.29 x 6.43 in, diagonal 7.73 in -> 9-inch hoop; cut to a circle (60 across) -> 6-inch.
   // A not-quite-round design reaching 7.1 in still fits an 8-inch hoop (the Luna moth case).

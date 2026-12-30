@@ -141,6 +141,10 @@ test("pdf title: short subject plus the frame/hoop size", () => {
   assert.equal(pdfTitle("Cross Stitch Pattern", 60, 90), "");
   // 5x7 frame picked in the editor: chart 63x91 is past the table's 60x90 but must still read 5x7.
   assert.equal(pdfTitle("Blue Hair Boy - 8x8", 63, 91, { kind: "frame", width: 5, height: 7 }), "Blue Hair Boy - 5x7");
+  const cm30 = { kind: "frame" as const, width: 30 / 2.54, height: 30 / 2.54 };
+  assert.equal(pdfTitle("Owl - 30x30 cm", 158, 158, cm30, "cm"), "Owl - 30x30 cm");
+  const facts = parseSeoFacts({ name: "Owl", width: 158, height: 158, stitches: 100, colors: 3, display: { ...cm30, count: 14, units: "cm" } })!;
+  assert.equal(fitLine(facts), "Fits a 30x30 cm frame on 14 ct Aida.");
   assert.equal(pdfTitle("Owl", 98, 98, { kind: "hoop", width: 8, height: 8 }), "Owl - 8\" Hoop");
   assert.equal(pdfTitle("Owl - 8\" Hoop", 98, 98, { kind: "qsnap", width: 8, height: 8 }), "Owl - 8x8 Q-Snap");
 });

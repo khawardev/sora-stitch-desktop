@@ -206,17 +206,19 @@ export const TAPESTRY_MADE_BY_ME = { path: "/videos/tapestry-made-by-me.mp4", na
 export const TAPESTRY_HERO_NAME = "00-hero-photo", TAPESTRY_HERO_SQUARE_NAME = "00b-hero-photo-square", TAPESTRY_HERO_TALL_NAME = "00c-hero-photo-3x4";
 export const HERO_TALL = 4 / 3; // height / width of the 3:4 cover
 // `heading` is the cover's craft line (the filet hero reuses this with "FILET CROCHET PATTERN"). "\n" starts a new line, which
-// moves the photo down; a line too wide for the cover is drawn smaller.
-export function renderTapestryHero(_p: TapestryPattern | null, photo: CanvasImageSource & { width: number; height: number }, size = 2000, square = false, shop = brand().name, heading = "TAPESTRY CROCHET PATTERN", ratio = 1.25, plainRatio = 1): HTMLCanvasElement {
+// moves the photo down; a line too wide for the cover is drawn smaller. `low` (bundle covers) crops a tall
+// photo mostly at the bottom, so its own top margin leaves room for the badge above the designs. `subject` is what the
+// photo is centred on (filet finds its own: lib/filet-listing.ts meshBox).
+export function renderTapestryHero(_p: TapestryPattern | null, photo: CanvasImageSource & { width: number; height: number }, size = 2000, square = false, shop = brand().name, heading = "TAPESTRY CROCHET PATTERN", ratio = 1.25, plainRatio = 1, low = false, subject: { cx: number; cy: number } = subjectBox(photo)): HTMLCanvasElement {
   const look = useShop(shop);
   // 4:5 portrait unless `ratio` (height / width) says otherwise. `square` (no heading) is 1:1 unless `plainRatio` does. `size` wide.
   const H = Math.round(size * (square ? plainRatio : ratio)), { c, ctx } = newCanvas(size, H), S = size / 2000;
   ctx.imageSmoothingQuality = "high";
   // The photo scaled to fill `w` (cropped, never stretched), centred on the wall hanging as far as its edges allow.
-  const subject = subjectBox(photo), clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-  const fill = (c2: CanvasRenderingContext2D, w: { x: number; y: number; w: number; h: number }) => {
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  const fill = (c2: CanvasRenderingContext2D, w: { x: number; y: number; w: number; h: number }, lower = false) => {
     const k = Math.max(w.w / photo.width, w.h / photo.height), pw = photo.width * k, ph = photo.height * k;
-    c2.drawImage(photo, clamp(w.x + w.w / 2 - subject.cx * k, w.x + w.w - pw, w.x), clamp(w.y + w.h / 2 - subject.cy * k, w.y + w.h - ph, w.y), pw, ph);
+    c2.drawImage(photo, clamp(w.x + w.w / 2 - subject.cx * k, w.x + w.w - pw, w.x), lower ? w.y - (ph - w.h) * 0.2 : clamp(w.y + w.h / 2 - subject.cy * k, w.y + w.h - ph, w.y), pw, ph);
   };
   if (look.id === "fable") {
     // "TAPESTRY CROCHET PATTERN" -> "Tapestry crochet pattern", line by line.
@@ -240,14 +242,14 @@ export function renderTapestryHero(_p: TapestryPattern | null, photo: CanvasImag
   const WIN = square ? { x: 60 * S, y: 60 * S, w: 1880 * S, h: H - 120 * S } : { x: 60 * S, y: 240 * S + extra, w: 1880 * S, h: H - 300 * S - extra };
   ctx.save();
   ctx.beginPath(); ctx.roundRect(WIN.x, WIN.y, WIN.w, WIN.h, 56 * S); ctx.clip();
-  fill(ctx, WIN);
+  fill(ctx, WIN, low && !square);
   ctx.restore();
 
   // "INSTANT PDF" pill, top right of the photo.
   const fs = 72 * S, sp = fs * 0.08, h = 140 * S, text = "INSTANT PDF";
   ctx.font = `800 ${fs}px ${SANS}`;
   const tw = [...text].reduce((a, ch) => a + ctx.measureText(ch).width, 0) + sp * (text.length - 1), w = tw + 128 * S;
-  const px = WIN.x + WIN.w - 48 * S - w, py = WIN.y + 48 * S;
+  const inset = (low ? 24 : 48) * S, px = WIN.x + WIN.w - inset - w, py = WIN.y + inset;
   pill(ctx, px, py, w, h);
   ctx.fillStyle = look.barInk; ctx.textBaseline = "middle"; tracked(ctx, text, px + w / 2, py + h / 2 + 3 * S, sp);
   return c;

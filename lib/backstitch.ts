@@ -1,4 +1,4 @@
-import { artworkPlacement, removeEdgeBackground } from "./pattern";
+import { artworkPlacement, removeEdgeBackground, rgbToOklab, selectStitches, usesPhotoSampling } from "./pattern";
 import type { Backstitch, BackstitchSettings, ConversionSettings, PixelBuffer } from "./types";
 
 export const BACKSTITCH_DEFAULTS: BackstitchSettings = { lines: 120, contrast: 66, sensitivity: 62, smoothness: 40, minLength: 1.5 };
@@ -6,13 +6,14 @@ export const BACKSTITCH_DEFAULTS: BackstitchSettings = { lines: 120, contrast: 6
 const MAX_STITCH = 2;
 
 // Backstitch lines from the artwork, in chart holes (grid corners) of the chart `convertPixels` makes with `conversion`.
-// Thin strokes (handwriting, lines) become their centre line; filled shapes wider than ~2 stitches become their outline.
+// Photos go to tracePhoto. In artwork, thin strokes (handwriting, lines) become their centre line; filled shapes wider than ~2 stitches become their outline.
 // Pipeline: darkness raster → local contrast → ink threshold → hollow thick areas → thinning → trace → simplify → snap.
 export function traceBackstitch(input: PixelBuffer, conversion: ConversionSettings, s: BackstitchSettings = BACKSTITCH_DEFAULTS): number[][] {
   const pixels = conversion.removeBackground ? removeEdgeBackground(input) : input;
   // Raster pixels per stitch: enough to tell a thin pen stroke (centre line) from a filled shape (outline); doubled for half holes.
   const grid = s.halfHoles ? .5 : 1, S = 4 / grid;
   const { content, view } = artworkPlacement(pixels, conversion);
+  if (usesPhotoSampling(input, conversion.sampling)) return tracePhoto(pixels, content, view, conversion.coverage, s, grid);
   const cw = content.width * S, ch = content.height * S, W = cw + 2, H = ch + 2; // 1px empty border for the 3×3 tests
   // Darkness (0 white/transparent … 1 black), composited on white, area-averaged into the raster.
   const pw = pixels.width, ph = pixels.height, d = pixels.data, dark = new Float32Array(W * H);
@@ -41,6 +42,115 @@ export function traceBackstitch(input: PixelBuffer, conversion: ConversionSettin
     return snapPath(simplify(px.map(toStitch), eps).flatMap(([x, y]) => [x + content.x, y + content.y]), grid);
   }).filter(p => p.length >= 4 && pathLength(p) >= s.minLength)); // filter first: a bridged speck is still a speck
   return paths.sort((a, b) => pathLength(b) - pathLength(a)).slice(0, Math.max(0, Math.round(s.lines)));
+}
+
+// Photos have no pen strokes: dark-ink tracing would outline every hair shadow and skin tone. Instead the lines follow
+// the edges between areas (silhouette, hair against skin, collar against jacket).
+// Pipeline: OKLab raster → flatten texture → colour gradient → ridge → keep strong connected edges → trace → smooth → snap.
+function tracePhoto(pixels: PixelBuffer, content: Box, view: { left: number; top: number; width: number; height: number }, coverage: number, s: BackstitchSettings, grid: number): number[][] {
+  const S = 4, pad = 2 * S, W = content.width * S + 2 * pad, H = content.height * S + 2 * pad, size = W * H;
+  const lab = [0, 1, 2].map(() => new Float32Array(size)), alpha = new Float32Array(size), { data: d, width: pw, height: ph } = pixels;
+  for (let ty = 0; ty < content.height * S; ty++) for (let tx = 0; tx < content.width * S; tx++) {
+    const sx = view.width / content.width / S, sy = view.height / content.height / S, x0 = Math.floor(view.left + tx * sx), y0 = Math.floor(view.top + ty * sy);
+    let r = 0, g = 0, b = 0, a = 0, n = 0;
+    for (let y = y0; y < Math.max(y0 + 1, Math.floor(view.top + (ty + 1) * sy)); y++) for (let x = x0; x < Math.max(x0 + 1, Math.floor(view.left + (tx + 1) * sx)); x++) {
+      n++; if (x < 0 || y < 0 || x >= pw || y >= ph) continue;
+      const j = (y * pw + x) * 4, o = d[j + 3]; r += d[j] * o; g += d[j + 1] * o; b += d[j + 2] * o; a += o;
+    }
+    const i = (ty + pad) * W + tx + pad; alpha[i] = a / n / 255;
+    if (a) rgbToOklab([r / a, g / a, b / a]).forEach((v, c) => { lab[c][i] = v; });
+  }
+  // The squares the conversion stitches, so the silhouette runs round the stitches, not through them.
+  const cw = content.width, cover = new Float32Array(cw * content.height), solid = new Float32Array(size), dist = new Float32Array(size);
+  const square = (i: number) => { const x = Math.floor((i % W - pad) / S), y = Math.floor((Math.floor(i / W) - pad) / S); return x < 0 || y < 0 || x >= cw || y >= content.height ? -1 : y * cw + x; };
+  for (let i = 0; i < size; i++) if (alpha[i]) cover[square(i)] += alpha[i] / S / S;
+  const stitched = selectStitches(cover, cw, content.height, coverage);
+  for (let i = 0; i < size; i++) solid[i] = stitched[square(i)] ?? 0;
+  const flat = flatten(lab, solid, W, H, S + Math.round(s.smoothness / 25)), soft = (v: Float32Array) => boxMeans(boxMeans(v, W, H, 2), W, H, 2);
+  // Colour gradient, inside the design only; the silhouette comes from `solid`.
+  const weight = soft(solid), gx = new Float32Array(size), gy = new Float32Array(size), smooth = flat.map(v => { const m = soft(v.map((c, i) => c * solid[i])); return m.map((c, i) => weight[i] > .01 ? c / weight[i] : 0); });
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const i = y * W + x; let xx = 0, yy = 0, xy = 0;
+    const add = (v: Float32Array, k: number) => { const dx = (v[i + 1] - v[i - 1]) * k, dy = (v[i + W] - v[i - W]) * k; xx += dx * dx; yy += dy * dy; xy += dx * dy; };
+    if (weight[i] < .99) continue;
+    add(smooth[0], 1); add(smooth[1], 2); add(smooth[2], 2);
+    const t = .5 * Math.atan2(2 * xy, xx - yy), mag = Math.sqrt((xx + yy + Math.hypot(xx - yy, 2 * xy)) / 2);
+    dist[i] = mag; gx[i] = Math.cos(t); gy[i] = Math.sin(t);
+  }
+  // Busy areas (hair, foliage, lace) have edges everywhere: an edge must also stand out from its surroundings.
+  const busy = boxMeans(dist, W, H, 4 * S), k = 1.6 * (1 - s.contrast / 100), high = 1 + (1 - s.sensitivity / 100) * 13;
+  const power = dist.map((v, i) => Math.max(0, v - k * busy[i])), ridge = new Uint8Array(size), at = (x: number, y: number) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, i = y0 * W + x0;
+    return (dist[i] * (1 - fx) + dist[i + 1] * fx) * (1 - fy) + (dist[i + W] * (1 - fx) + dist[i + W + 1] * fx) * fy;
+  };
+  for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) { const i = y * W + x; if (power[i] > high * .5 && dist[i] >= at(x + gx[i], y + gy[i]) && dist[i] > at(x - gx[i], y - gy[i])) ridge[i] = 1; }
+  thin(ridge, W, H);
+  // Hysteresis: a connected edge stays only when it is long enough and strong somewhere along it.
+  const seen = new Uint8Array(size), least = Math.max(1, s.minLength * 2) * S;
+  for (let i = 0; i < size; i++) if (ridge[i] && !seen[i]) {
+    const part = [i]; seen[i] = 1; let strong = 0;
+    for (let n = 0; n < part.length; n++) { if (power[part[n]] > high) strong++; for (const [dx, dy] of RING) { const j = part[n] + dy * W + dx; if (ridge[j] && !seen[j]) { seen[j] = 1; part.push(j); } } }
+    if (part.length < least || strong < least / 2) for (const j of part) ridge[j] = 0;
+  }
+  const edge = new Uint8Array(size);
+  for (let i = W; i < size - W; i++) if (solid[i] && !(solid[i - 1] && solid[i + 1] && solid[i - W] && solid[i + W])) edge[i] = 1;
+  thin(edge, W, H);
+  const eps = (.2 + s.smoothness * .006) * grid;
+  const trace = (img: Uint8Array, rank: (i: number) => number) => joinPaths(tracePixels(img, W, H), W).filter(px => px.length >= least).map(px => ({
+    power: px.reduce((n, i) => n + rank(i), 0),
+    path: snapPath(simplify(relax(px.map(i => [(i % W - pad + .5) / S, (Math.floor(i / W) - pad + .5) / S] as [number, number])), eps).flatMap(([x, y]) => [x + content.x, y + content.y]), grid),
+  })).filter(l => l.path.length >= 4 && span(l.path) >= s.minLength * 2); // specks: buttons, dots, catchlights
+  // The silhouette ranks first, so a low line count never cuts it.
+  return bridgeGaps([...trace(edge, () => 1e3), ...trace(ridge, i => dist[i])].sort((a, b) => b.power - a.power).slice(0, Math.max(0, Math.round(s.lines))).map(l => l.path));
+}
+// Longest side of the box around a line.
+const span = (p: number[]) => { const xs = p.filter((_, i) => i % 2 === 0), ys = p.filter((_, i) => i % 2); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
+type Box = { x: number; y: number; width: number; height: number };
+// Kuwahara filter: each pixel takes the mean of the calmest of the four r×r corners around it, so strands and grain
+// flatten while real edges stay sharp. Only pixels inside `solid` count.
+function flatten(v: Float32Array[], solid: Float32Array, W: number, H: number, r: number): Float32Array[] {
+  const T = W + 1, table = (f: (i: number) => number) => { const t = new Float64Array(T * (H + 1)); for (let y = 0; y < H; y++) { let row = 0; for (let x = 0; x < W; x++) { row += f(y * W + x); t[(y + 1) * T + x + 1] = t[y * T + x + 1] + row; } } return t; };
+  const count = table(i => solid[i]), sums = v.map(c => table(i => c[i] * solid[i])), out = v.map(c => c.slice());
+  const squares = table(i => solid[i] * (v[0][i] ** 2 + v[1][i] ** 2 + v[2][i] ** 2));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x; if (!solid[i]) continue;
+    let best = Infinity;
+    for (let q = 0; q < 4; q++) {
+      const x0 = q & 1 ? x : x - r, y0 = q & 2 ? y : y - r, a = Math.max(0, x0), c = Math.min(W, x0 + r + 1), top = Math.max(0, y0) * T, end = Math.min(H, y0 + r + 1) * T;
+      const n = count[end + c] - count[top + c] - count[end + a] + count[top + a];
+      const m0 = (sums[0][end + c] - sums[0][top + c] - sums[0][end + a] + sums[0][top + a]) / n, m1 = (sums[1][end + c] - sums[1][top + c] - sums[1][end + a] + sums[1][top + a]) / n, m2 = (sums[2][end + c] - sums[2][top + c] - sums[2][end + a] + sums[2][top + a]) / n;
+      const spread = (squares[end + c] - squares[top + c] - squares[end + a] + squares[top + a]) / n - m0 * m0 - m1 * m1 - m2 * m2;
+      if (spread < best) { best = spread; out[0][i] = m0; out[1][i] = m1; out[2][i] = m2; }
+    }
+  }
+  return out;
+}
+// Joins chains that meet at a junction where they run on in the same direction, so one contour is one line.
+function joinPaths(chains: number[][], W: number): number[][] {
+  const live = new Set(chains), ends = new Map<number, Set<number[]>>();
+  const link = (c: number[], on: boolean) => { for (const e of [c[0], c[c.length - 1]]) { if (!ends.has(e)) ends.set(e, new Set()); if (on) ends.get(e)!.add(c); else ends.get(e)!.delete(c); } };
+  chains.forEach(c => link(c, true));
+  // Unit vector from a chain's end into it, over about two stitches.
+  const into = (c: number[]) => { const a = c[0], b = c[Math.min(8, c.length - 1)], dx = b % W - a % W, dy = Math.floor(b / W) - Math.floor(a / W), n = Math.hypot(dx, dy) || 1; return [dx / n, dy / n]; };
+  for (const e of [...ends.keys()]) for (;;) {
+    const here = [...ends.get(e)!].filter(c => c[0] !== c[c.length - 1]).map(c => c[0] === e ? c : [...c].reverse()), own = [...ends.get(e)!].filter(c => c[0] !== c[c.length - 1]);
+    let best = -.5, pair: [number, number] | null = null;
+    for (let a = 0; a < here.length; a++) for (let b = a + 1; b < here.length; b++) { const p = into(here[a]), q = into(here[b]), dot = p[0] * q[0] + p[1] * q[1]; if (dot < best) { best = dot; pair = [a, b]; } }
+    if (!pair) break;
+    const [a, b] = pair, joined = [...here[a]].reverse().concat(here[b].slice(1));
+    for (const c of [own[a], own[b]]) { link(c, false); live.delete(c); }
+    link(joined, true); live.add(joined);
+  }
+  return [...live];
+}
+// Averages each point with its neighbours (ends stay put): takes the pixel wobble out before simplifying.
+function relax(pts: [number, number][], r = 4): [number, number][] {
+  const n = pts.length, loop = n > 2 * r + 1 && Math.hypot(pts[0][0] - pts[n - 1][0], pts[0][1] - pts[n - 1][1]) < 1e-9;
+  return pts.map((p, i) => {
+    const q = loop ? r : Math.min(r, i, n - 1 - i); if (!q) return p;
+    let x = 0, y = 0; for (let k = -q; k <= q; k++) { const t = pts[loop ? (i + k + n - 1) % (n - 1) : i + k]; x += t[0]; y += t[1]; }
+    return [x / (2 * q + 1), y / (2 * q + 1)];
+  });
 }
 
 // Thinning breaks pen strokes where they cross or touch, leaving loose ends a hole or so short of the other line.

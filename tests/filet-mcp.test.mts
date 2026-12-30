@@ -52,3 +52,24 @@ test("create → view → edit → pdf", async () => {
   // The original version is untouched (undo history).
   assert.equal(JSON.parse(await readFile(made.pattern, "utf8")).terms, "US");
 });
+
+test("several images → one pattern each", async () => {
+  const square = async (size: number) => "data:image/png;base64," + (await sharp({ create: { width: size, height: 100, channels: 3, background: "#111" } }).png().toBuffer()).toString("base64");
+  const wide = await square(200), tall = await square(50);
+  const made = await call("create_filet_pattern", { images: [{ image: wide, title: "Wide" }, { image: "data:image/png;base64,AAAA", title: "Broken" }, { image: tall, title: "Tall" }], widthSquares: 20, crop: false, pdf: false });
+  assert.deepEqual(made.patterns.map((p: { title: string }) => p.title), ["Wide", "Tall"]); // a broken image doesn't stop the rest
+  assert.deepEqual(made.failed.map((f: { title: string }) => f.title), ["Broken"]);
+  assert.ok(made.patterns[1].height > made.patterns[0].height);
+  for (const p of made.patterns) assert.ok((await stat(p.pattern)).size > 100);
+  const saved = await call("save_filet_preview", { files: [made.patterns[0].pattern, made.patterns[1].pattern, made.patterns[0].pattern], folder: process.env.STITCH_MCP_OUTPUT });
+  assert.deepEqual(saved.previews.map((p: { preview: string }) => path.basename(p.preview)), ["wide-preview.png", "tall-preview.png", "wide-2-preview.png"]);
+  for (const p of saved.previews) assert.ok((await stat(p.preview)).size > 100);
+  const looks = await call("save_filet_preview", { files: [made.patterns[0].pattern], look: "crocheted", folder: process.env.STITCH_MCP_OUTPUT });
+  assert.equal(path.basename(looks.previews[0].preview), "wide-crocheted-look.png");
+  assert.deepEqual(await readFile(looks.previews[0].preview), await readFile(made.patterns[0].crochetedLook));
+  const all = path.join(process.env.STITCH_MCP_OUTPUT!, "together"), same = made.patterns[0].pattern;
+  const exported = await call("export_filet_listing", { files: [same, made.patterns[1].pattern, same], folder: all, seo: false, video: false });
+  assert.deepEqual(exported.exports.map((e: { folder: string }) => path.relative(all, e.folder)), ["wide-export", "tall-export", "wide-2-export"]);
+  const clash = await client.callTool({ name: "create_filet_pattern", arguments: { images: [{ image: wide, title: "Same" }, { image: tall, title: "Same" }] } }) as { isError?: boolean };
+  assert.ok(clash.isError);
+});

@@ -2,13 +2,13 @@
 import { choice } from "@/lib/utils";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Eraser, External as ExternalLink, PatternGrid as Grid3x3, Hand, Pipette, Redo as Redo2, Refresh as RotateCcw, SelectArea as SquareDashedMousePointer } from "@/components/ui/icons";
-import { Pencil, Spinner } from "@/components/ui/icons";
+import { Close as X, Pencil, Plus, Spinner } from "@/components/ui/icons";
 import { StitchCanvas, type Tool } from "@/components/stitch-canvas";
 import { besideSelection, copyRect, flipClip, pasteClip, type Floating, type Rect } from "@/lib/selection";
 import { Undo, Upload } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ImageDropzone } from "@/components/ui/image-dropzone";
+import { IMAGE_ACCEPT, ImageDropzone } from "@/components/ui/image-dropzone";
 import { Input } from "@/components/ui/input";
 import { NativeSelect as Select } from "@/components/ui/native-select";
 import { Slider } from "@/components/ui/slider";
@@ -20,8 +20,8 @@ import { downloadBlob, downloadFolder, loadImage, readFile } from "@/lib/image";
 import { applyFiletOps, DEFAULT_THREAD_COLOUR, laceCell, blankFilet, chartGeometry, completePairs, convertToFilet, drawChart, filetComplexity, filetPresetConvert, FILET_PRESETS, getFiletPreset, presetHeight, type FiletPreset, drawLace, filetFilename, filetStats, MAX_SQUARES, parseFilet, stitchGuide, THREADS, threadPreset, usedStitches, writtenRows, type FiletOp, type FiletPattern, type Terms } from "@/lib/filet";
 import { createFiletPdf } from "@/lib/filet-pdf";
 import { filetFiles, filetPngSpec } from "@/lib/filet-files";
-import { FILET_HERO_HEADING, FILET_LISTING, filetCleanPreview, filetListingName, renderFiletListing } from "@/lib/filet-listing";
-import { renderTapestryHero, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME, TAPESTRY_HERO_TALL_NAME, HERO_TALL } from "@/lib/tapestry-listing";
+import { FILET_LISTING, filetCleanPreview, filetListingName, renderFiletHero, renderFiletListing } from "@/lib/filet-listing";
+import { TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME } from "@/lib/tapestry-listing";
 import { DEFAULT_FILET_KEYWORDS } from "@/lib/filet-seo";
 import { needsName } from "@/lib/tapestry-seo";
 import { seoText, type SeoResult } from "@/lib/seo";
@@ -29,8 +29,10 @@ import { createScrollVideo } from "@/lib/pattern-video";
 import { brand, DEFAULT_BRAND, writesSeo } from "@/lib/brand";
 import { browserChartPng, pngCell } from "@/lib/craft-chart-png";
 import { productSlug } from "@/lib/craft-pdf";
+import { uniqueSlugs } from "@/lib/bundle-pattern";
 import { FRAME_STYLES, type FrameStyle } from "@/lib/tapestry";
 import type { Pattern, PixelBuffer } from "@/lib/types";
+import type { ZipEntry } from "@/lib/zip";
 import { useSettingsHistory } from "@/hooks/use-settings-history";
 
 // Filet crochet: image → open/filled mesh chart, hand-edit squares, see the crocheted lace, written row-by-row
@@ -51,6 +53,13 @@ const STITCH_BRUSHES = [
   { name: "Bar", hex: "#e3a35a", hint: "ch 5 over 2 squares" },
 ];
 type Conv = { width: number; threshold: number | null; invert: boolean; cleanup: boolean; crop: boolean; margins: boolean };
+// One open pattern with everything that belongs to it; the page holds several.
+type Design = { id: string; pattern: FiletPattern; past: FiletPattern[]; future: FiletPattern[]; source: string | null; pixels: PixelBuffer | null; conv: Conv; autoThreshold: number; threadId: string; band: number; hero: { url: string; img: HTMLImageElement } | null };
+// shortcut: every design keeps its decoded picture (up to 10 MB each) in memory, reload it from the source if more are needed.
+const MAX_DESIGNS = 30;
+const newDesign = (pattern: FiletPattern = blankFilet(40, 30), id: string = crypto.randomUUID()): Design => ({ id, pattern, past: [], future: [], source: null, pixels: null, conv: { width: 60, threshold: null, invert: false, cleanup: false, crop: false, margins: false }, autoThreshold: 128, threadId: "10", band: 1, hero: null });
+const isBlank = (d: Design) => !d.pattern.cells.some(Boolean);
+const titleFrom = (file: File) => file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
 const message = (e: unknown) => e instanceof Error ? e.message : "Something went wrong.";
 
 // A tiny chart of each border preset on an open panel (the same frame op as the real chart).
@@ -62,6 +71,17 @@ function FrameSwatch({ style }: { style: FrameStyle }) {
     p.cells.forEach((v, i) => { ctx.fillStyle = v === 1 ? "#1b1b19" : "#ffffff"; ctx.fillRect(i % p.width, Math.floor(i / p.width), 1, 1); });
   }} />;
 }
+function ChartThumb({ pattern: p }: { pattern: FiletPattern }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current; if (!c) return;
+    c.width = p.width; c.height = p.height;
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, p.width, p.height);
+    p.cells.forEach((v, i) => { if (v) { ctx.fillStyle = STITCH_BRUSHES[v].hex; ctx.fillRect(i % p.width, Math.floor(i / p.width), 1, 1); } });
+  }, [p]);
+  return <canvas ref={ref} aria-hidden className="size-12 rounded-sm bg-white object-contain [image-rendering:pixelated]" />;
+}
 function pngOf(p: FiletPattern, view: "chart" | "lace", cell = view === "lace" ? laceCell(p) : 24) {
   const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d")!;
   const size = view === "lace" ? { width: p.width * cell + cell * 2, height: p.height * cell + cell * 2 } : chartGeometry(p, cell);
@@ -70,57 +90,68 @@ function pngOf(p: FiletPattern, view: "chart" | "lace", cell = view === "lace" ?
   return new Promise<Blob>((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error("The image could not be made.")), "image/png"));
 }
 
-// The hero photo's three versions: 4:5 cover, plain 1:1, 3:4 cover.
-const HERO_FILE = { hero: "cover", heroSquare: "square", heroTall: "cover-3x4" } as const;
-const heroCanvas = (img: HTMLImageElement, size: number, kind: keyof typeof HERO_FILE, shop: string) => renderTapestryHero(null, img, size, kind === "heroSquare", shop, FILET_HERO_HEADING, kind === "heroTall" ? HERO_TALL : undefined);
+// The hero photo's two versions: 4:5 cover and plain 1:1.
+const HERO_FILE = { hero: "cover", heroSquare: "square" } as const;
+const heroCanvas = (img: HTMLImageElement, size: number, kind: keyof typeof HERO_FILE, shop: string) => renderFiletHero(img, size, kind === "heroSquare", shop);
 
 export function FiletStudio() {
-  const [pattern, setPatternState] = useState<FiletPattern>(() => blankFilet(40, 30));
-  const [past, setPast] = useState<FiletPattern[]>([]), [future, setFuture] = useState<FiletPattern[]>([]);
-  const [source, setSource] = useState<string | null>(null);
-  const [pixels, setPixels] = useState<PixelBuffer | null>(null);
-  const [conv, setConv] = useState<Conv>({ width: 60, threshold: null, invert: false, cleanup: true, crop: true, margins: true });
-  const [autoThreshold, setAutoThreshold] = useState(128);
-  const [threadId, setThreadId] = useState("10");
-  useSettingsHistory(pattern, { conv, autoThreshold, threadId }, s => { setConv(s.conv); setAutoThreshold(s.autoThreshold); setThreadId(s.threadId); });
+  const [designs, setDesigns] = useState<Design[]>(() => [newDesign(undefined, "first")]), [activeId, setActiveId] = useState("first");
+  const active = designs.find(d => d.id === activeId) ?? designs[0], { pattern, past, future, source, pixels, conv, autoThreshold, threadId, band, hero } = active;
+  const patch = (part: Partial<Design> | ((d: Design) => Partial<Design>), id = active.id) => setDesigns(list => list.map(d => d.id === id ? { ...d, ...(typeof part === "function" ? part(d) : part) } : d));
+  const setConv = (conv: Conv) => patch({ conv });
+  useSettingsHistory(pattern, { conv, autoThreshold, threadId }, s => patch(s));
   const [blank, setBlank] = useState({ width: 40, height: 30 });
-  const [border, setBorder] = useState({ frame: 1, margin: 1 }), [band, setBand] = useState(2);
+  const [border, setBorder] = useState({ frame: 1, margin: 1 });
   const [tool, setTool] = useState<Tool>("paint");
   const [brush, setBrush] = useState(1), [brushSize, setBrushSize] = useState(1), [grid, setGrid] = useState(true);
   const [selection, setSelection] = useState<Rect | null>(null), [floating, setFloating] = useState<Floating | null>(null);
   const [paper, setPaper] = useState<"letter" | "a4">("letter"), [shop, setShop] = useState("");
   const panels = useSidePanels("sora:panels:filet");
   const [error, setError] = useState(""), [done, setDone] = useState(""), [busy, setBusy] = useState(false), [step, setStep] = useState(""), [seoStatus, setSeoStatus] = useState("");
-  // The seller's own photo of the finished piece: becomes the hero cover (photo 00) and the 1:1 square.
-  const [hero, setHero] = useState<{ url: string; img: HTMLImageElement } | null>(null), [heroPreview, setHeroPreview] = useState<string[]>([]);
-  const projectInput = useRef<HTMLInputElement>(null);
+  // hero: the seller's own photo of the finished piece, the hero cover (photo 00) and the 1:1 square.
+  const [heroPreview, setHeroPreview] = useState<string[]>([]);
+  const projectInput = useRef<HTMLInputElement>(null), addInput = useRef<HTMLInputElement>(null);
+  const [loaded, setLoaded] = useState(false), saved = useRef<FiletPattern[]>([]);
 
-  // Restore the last chart from this browser (after hydration); every change is saved by setPattern.
+  // Restore the last charts from this browser (after hydration); every chart change is saved. Older saves hold one chart.
   useEffect(() => {
-    void Promise.resolve().then(() => { try { const saved = localStorage.getItem(STORAGE_KEY); if (saved) setPatternState(parseFilet(JSON.parse(saved))); } catch { /* a damaged save starts blank */ } });
+    void Promise.resolve().then(() => {
+      try {
+        const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
+        const list = (Array.isArray(stored) ? stored : [stored]).flatMap(v => { try { return [newDesign(parseFilet(v))]; } catch { return []; } });
+        if (list.length) { saved.current = list.map(d => d.pattern); setDesigns(list); setActiveId(list[0].id); }
+      } catch { /* a damaged save starts blank */ }
+      setLoaded(true);
+    });
   }, []);
-  useEffect(() => { void Promise.resolve().then(() => setHeroPreview(hero ? (["hero", "heroSquare", "heroTall"] as const).map(k => heroCanvas(hero.img, 700, k, brand({ shopName: shop }).name).toDataURL("image/jpeg", 0.85)) : [])); }, [hero, shop]);
-  function setPattern(next: FiletPattern) {
-    setPatternState(next);
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { setError("Not saved in this browser: storage is full. Download the project file to keep it."); }
-  }
+  useEffect(() => {
+    const patterns = designs.map(d => d.pattern);
+    if (!loaded || (patterns.length === saved.current.length && patterns.every((p, i) => p === saved.current[i]))) return;
+    saved.current = patterns;
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(patterns)); } catch { void Promise.resolve().then(() => setError("Not saved in this browser: storage is full. Download the project files to keep your patterns.")); }
+  }, [loaded, designs]);
+  useEffect(() => { void Promise.resolve().then(() => setHeroPreview(hero ? (["hero", "heroSquare"] as const).map(k => heroCanvas(hero.img, 700, k, brand({ shopName: shop }).name).toDataURL("image/jpeg", 0.85)) : [])); }, [hero, shop]);
+  const setPattern = (next: FiletPattern) => patch({ pattern: next });
+  function open(id: string) { setActiveId(id); setSelection(null); setFloating(null); }
 
-  function commit(next: FiletPattern, before = pattern) {
-    setPast(list => [...list.slice(-49), before]); setFuture([]); setPattern(next);
-  }
-  const undo = () => { const prev = past[past.length - 1]; if (!prev) return; setPast(past.slice(0, -1)); setFuture([pattern, ...future]); setPattern(prev); };
-  const redo = () => { const [next, ...rest] = future; if (!next) return; setFuture(rest); setPast([...past, pattern]); setPattern(next); };
+  const commit = (next: FiletPattern, before = pattern) => patch(d => ({ past: [...d.past.slice(-49), before], future: [], pattern: next }));
+  const undo = () => { const prev = past[past.length - 1]; if (prev) patch({ past: past.slice(0, -1), future: [pattern, ...future], pattern: prev }); };
+  const redo = () => { const [next, ...rest] = future; if (next) patch({ future: rest, past: [...past, pattern], pattern: next }); };
   const op = (...ops: FiletOp[]) => { try { commit(applyFiletOps(pattern, ops)); } catch (e) { setError(message(e)); } };
 
   // A new picture or conversion setting re-converts; the previous chart stays one undo away.
-  function reconvert(px: PixelBuffer, c: Conv, base: FiletPattern) {
+  function converted(px: PixelBuffer, c: Conv, base: FiletPattern) {
     // A format fits the whole picture into its shape (rows from the gauge); otherwise the picture's own proportions.
     const pr = getFiletPreset(base.preset), fit = pr ? { ...filetPresetConvert(pr, base.gauge, c.margins), width: c.width, height: presetHeight(c.width, pr.ratio, base.gauge) } : {};
     const { threshold, ...next } = convertToFilet(px, { ...c, ...fit, threshold: c.threshold ?? undefined }, base);
-    setAutoThreshold(threshold); commit(next);
+    return { pattern: next as FiletPattern, autoThreshold: threshold };
+  }
+  function reconvert(px: PixelBuffer, c: Conv, base: FiletPattern) {
+    const { pattern: next, autoThreshold } = converted(px, c, base);
+    patch({ autoThreshold }); commit(next);
   }
   function applyPreset(pr: FiletPreset | null) {
-    const c = { ...conv, width: pr?.width ?? conv.width, margins: true }, base: FiletPattern = { ...pattern };
+    const c = { ...conv, width: pr?.width ?? conv.width }, base: FiletPattern = { ...pattern };
     if (pr) base.preset = pr.id; else delete base.preset;
     setConv(c);
     if (pixels) return reconvert(pixels, c, base);
@@ -132,14 +163,37 @@ export function FiletStudio() {
 
   async function pick(file: File) {
     setError("");
+    const id = active.id;
     try {
-      const url = await readFile(file), px = await loadImage(url);
-      setSource(url); setPixels(px);
-      reconvert(px, conv, { ...pattern, title: file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim() || pattern.title });
+      const url = await readFile(file), px = await loadImage(url), made = converted(px, conv, { ...pattern, title: titleFrom(file) || pattern.title });
+      patch(d => ({ source: url, pixels: px, autoThreshold: made.autoThreshold, past: [...d.past.slice(-49), d.pattern], future: [], pattern: made.pattern }), id);
     } catch (e) { setError(message(e)); }
   }
+  // Each picture becomes its own pattern with the open pattern's format, thread, conversion and border; an untouched
+  // blank pattern makes way for them. The cut-off is automatic: it depends on the picture.
+  async function addPictures(files: File[]) {
+    setError(""); setDone("");
+    const room = MAX_DESIGNS - designs.filter(d => !isBlank(d)).length, made: Design[] = [], failed: string[] = [], c = { ...conv, threshold: null };
+    for (const file of files.slice(0, room)) {
+      try {
+        const url = await readFile(file), px = await loadImage(url);
+        const next = converted(px, c, { ...pattern, title: titleFrom(file) || "Filet crochet pattern", notes: "" });
+        if (pattern.frame) next.pattern = applyFiletOps(next.pattern, [{ op: "frame", style: pattern.frame.style, width: band }]);
+        made.push({ ...newDesign(), ...next, source: url, pixels: px, conv: c, threadId, band });
+      } catch (e) { failed.push(`${file.name}: ${message(e)}`); }
+    }
+    if (files.length > room) failed.push(`Up to ${MAX_DESIGNS} patterns at a time: ${files.length - Math.max(0, room)} not added.`);
+    if (made.length) { setDesigns(list => [...list.filter(d => !isBlank(d) || d.source || d.hero || d.past.length), ...made]); open(made[0].id); }
+    if (failed.length) setError(failed.join(" "));
+  }
+  const pickFiles = (files: File[]) => void (files.length > 1 ? addPictures(files) : pick(files[0]));
+  function removeDesign(d: Design) {
+    if (!isBlank(d) && !window.confirm(`Remove "${d.pattern.title}"? Download its project file first to keep this chart.`)) return;
+    setDesigns(list => list.length > 1 ? list.filter(x => x.id !== d.id) : list);
+    if (d.id === active.id) open((designs.find(x => x.id !== d.id) ?? d).id);
+  }
   function setGauge(id: string) {
-    setThreadId(id);
+    patch({ threadId: id });
     if (id !== "custom") changeGauge(threadPreset(id));
   }
 
@@ -164,45 +218,80 @@ export function FiletStudio() {
   useCanvasKeys({ tools: TOOLS, tool, setTool, setGrid, undo, redo, pattern, selection, setSelection, floating, setFloating, pasteFloating });
 
   // Everything for the listing, as on the Tapestry page: buyer files, hero photos, listing photos, 1:1 video, Etsy SEO.
-  type Kind = "zip" | "listing" | "video" | "clean" | "hero" | "heroSquare" | "heroTall" | "pdf" | "png" | "chart" | "lace" | "txt" | "json";
-  async function download(kind: Kind) {
+  type Kind = "zip" | "listing" | "video" | "clean" | "hero" | "heroSquare" | "pdf" | "png" | "chart" | "lace" | "txt" | "json";
+  const download = (kind: Kind) => run(kind, [active]);
+  // Several patterns are made one after another and saved together: one folder with a folder per pattern. One that fails
+  // doesn't stop the rest.
+  // shortcut: all packages stay in memory (about 7 MB each) until the end, save them one by one if MAX_DESIGNS grows.
+  async function run(kind: Kind, list: Design[]) {
     setError(""); setDone(""); setBusy(true);
-    // Lets React paint the step before the next synchronous render (PDFs, photos) blocks the page.
-    const progress = (m: string) => { setStep(m); return new Promise(r => setTimeout(r, 0)); };
+    const failed: string[] = [], made: { name: string; files: ZipEntry[] }[] = [], together = list.length > 1;
+    for (const [i, d] of list.entries()) {
+      try { await make(kind, d, together ? `${i + 1} of ${list.length} · ` : "", together ? (name, files) => made.push({ name, files }) : undefined); }
+      catch (e) { failed.push(list.length > 1 ? `${d.pattern.title}: ${message(e)}` : message(e)); }
+      setSeoStatus("");
+    }
+    if (made.length) {
+      setStep("Saving all patterns in one folder");
+      const names = uniqueSlugs(made.map(m => m.name));
+      try {
+        const saved = await downloadFolder(made.flatMap((m, i) => m.files.map(f => ({ ...f, name: `${names[i]}/${f.name}` }))), "filet-patterns");
+        setDone(`${made.length} of ${list.length} pattern packages ready in ${saved}, a folder for each pattern.`);
+      } catch (e) { setDone(""); failed.push(`The patterns could not be saved: ${message(e)}`); }
+    }
+    if (failed.length) setError(failed.join(" "));
+    setBusy(false); setStep("");
+  }
+  // Every crocheted-look image in one folder; patterns with the same title are numbered.
+  async function downloadLooks(list: Design[]) {
+    setError(""); setDone(""); setBusy(true);
     try {
-      // An uploaded file's name ("IMG_2041", "fe2b21cb…") is no product name: name the design first, so every file,
-      // the PDFs, the zip and the SEO carry it. A real title is kept.
-      let p = pattern;
-      if (kind !== "json" && kind !== "clean" && (!p.title.trim() || needsName(p.title))) {
-        await progress("Naming the design");
-        p = { ...p, title: await designName(p) }; setPattern(p);
+      const names = uniqueSlugs(list.map(d => productSlug(d.pattern.title, "filet-crochet"))), files: { name: string; data: Uint8Array }[] = [];
+      for (const [i, d] of list.entries()) {
+        setStep(`Crocheted look ${i + 1} of ${list.length}`); await new Promise(r => setTimeout(r, 0));
+        files.push({ name: `${names[i]}-crocheted-look.png`, data: await lacePng(d.pattern) });
       }
-      const slug = productSlug(p.title, "filet-crochet"), name = filetFilename(p.title), shopName = brand({ shopName: shop }).name;
-      if (kind === "zip") {
-        const seo = withSeo(shopName) ? listingSeo(p, shopName) : null;
-        await progress("Preparing the A4 + Letter PDFs, numbered chart and crocheted look");
-        // The buyer deliverables in their own folder; listing photos, video and SEO stay in the main folder.
-        const files = (await filetFiles(p, browserChartPng, shopName, lacePng)).map(f => ({ ...f, name: `${slug}-order-download/${f.name}` }));
-        files.push(...await listingPhotos(p, shopName, progress));
-        if (seo) { await progress("Waiting for Etsy SEO"); files.push({ name: `${slug}-etsy-seo.txt`, data: new TextEncoder().encode(seoText(await seo)) }); }
-        await progress("Saving files");
-        await downloadFolder(files, `${slug}-filet-pattern`);
-        setDone(`All files ready: A4 + Letter PDFs, numbered chart and crocheted look in ${slug}-order-download; ${FILET_LISTING.length + (hero ? 3 : 0)} listing photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""} in the main folder.`);
-      } else if (kind === "listing") {
-        const seo = withSeo(shopName) ? listingSeo(p, shopName) : null, files = await listingPhotos(p, shopName, progress);
-        if (seo) { await progress("Waiting for Etsy SEO"); files.push({ name: `${slug}-etsy-seo.txt`, data: new TextEncoder().encode(seoText(await seo)) }); }
-        await downloadFolder(files, `${slug}-listing`);
-        setDone(`Listing files ready: ${FILET_LISTING.length + (hero ? 3 : 0)} photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""}.`);
-      }
-      else if (kind === "video") { const v = await listingVideo(p, shopName, progress); downloadBlob(v.blob, `${slug}-video.${v.extension}`); setDone("Listing video ready (1:1)."); }
-      else if (kind === "clean") downloadBlob(await canvasBlob(filetCleanPreview(p), "image/png"), `${slug}-preview.png`);
-      else if (kind === "hero" || kind === "heroSquare" || kind === "heroTall") { if (hero) downloadBlob(await canvasBlob(heroCanvas(hero.img, 2000, kind, shopName), "image/jpeg"), `${slug}-hero-${HERO_FILE[kind]}.jpg`); }
-      else if (kind === "pdf") downloadBlob(createFiletPdf(p, { paper, shop: shopName }).output("blob"), `${slug}-filet-${paper}.pdf`);
-      else if (kind === "png") downloadBlob(new Blob([(await browserChartPng(filetPngSpec(p), pngCell(p.width, p.height))) as BlobPart], { type: "image/png" }), `${slug}-filet-numbered-chart.png`);
-      else if (kind === "chart" || kind === "lace") downloadBlob(await pngOf(p, kind), `${name}-${kind}.png`);
-      else if (kind === "txt") downloadBlob(new Blob([[p.title, "", ...stitchGuide(p.terms, usedStitches(p)).map(g => `${g.title}: ${g.text}`), "", ...writtenRows(p)].join("\n")], { type: "text/plain" }), `${name}.txt`);
-      else downloadBlob(new Blob([JSON.stringify(p)], { type: "application/json" }), `${name}.filet.json`);
-    } catch (e) { setError(message(e)); } finally { setBusy(false); setStep(""); setSeoStatus(""); }
+      await downloadFolder(files, "filet-crocheted-looks");
+      setDone(`${files.length} crocheted-look images ready in one folder.`);
+    } catch (e) { setError(message(e)); } finally { setBusy(false); setStep(""); }
+  }
+  async function make(kind: Kind, { id, pattern, hero }: Design, prefix: string, collect?: (name: string, files: ZipEntry[]) => void) {
+    // Lets React paint the step before the next synchronous render (PDFs, photos) blocks the page.
+    const progress = (m: string) => { setStep(prefix + m); return new Promise(r => setTimeout(r, 0)); };
+    // An uploaded file's name ("IMG_2041", "fe2b21cb…") is no product name: name the design first, so every file,
+    // the PDFs, the zip and the SEO carry it. A real title is kept.
+    let p = pattern;
+    if (kind !== "json" && kind !== "clean" && (!p.title.trim() || needsName(p.title))) {
+      await progress("Naming the design");
+      const title = await designName(p);
+      p = { ...p, title }; patch(d => ({ pattern: { ...d.pattern, title } }), id);
+    }
+    const slug = productSlug(p.title, "filet-crochet"), name = filetFilename(p.title), shopName = brand({ shopName: shop }).name;
+    if (kind === "zip") {
+      const seo = withSeo(shopName) ? listingSeo(p, shopName) : null;
+      await progress("Preparing the A4 + Letter PDFs, numbered chart and crocheted look");
+      // The buyer deliverables in their own folder; listing photos, video and SEO stay in the main folder.
+      const files = (await filetFiles(p, browserChartPng, shopName, lacePng)).map(f => ({ ...f, name: `${slug}-order-download/${f.name}` }));
+      files.push(...await listingPhotos(p, hero, shopName, progress));
+      if (seo) { await progress("Waiting for Etsy SEO"); files.push({ name: `${slug}-etsy-seo.txt`, data: new TextEncoder().encode(seoText(await seo)) }); }
+      if (collect) return collect(`${slug}-filet-pattern`, files);
+      await progress("Saving files");
+      await downloadFolder(files, `${slug}-filet-pattern`);
+      setDone(`All files ready: A4 + Letter PDFs, numbered chart and crocheted look in ${slug}-order-download; ${FILET_LISTING.length + (hero ? 2 : 0)} listing photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""} in the main folder.`);
+    } else if (kind === "listing") {
+      const seo = withSeo(shopName) ? listingSeo(p, shopName) : null, files = await listingPhotos(p, hero, shopName, progress);
+      if (seo) { await progress("Waiting for Etsy SEO"); files.push({ name: `${slug}-etsy-seo.txt`, data: new TextEncoder().encode(seoText(await seo)) }); }
+      await downloadFolder(files, `${slug}-listing`);
+      setDone(`Listing files ready: ${FILET_LISTING.length + (hero ? 2 : 0)} photos, the 1:1 video${seo ? " and the Etsy SEO text" : ""}.`);
+    }
+    else if (kind === "video") { const v = await listingVideo(p, hero, shopName, progress); downloadBlob(v.blob, `${slug}-video.${v.extension}`); setDone("Listing video ready (1:1)."); }
+    else if (kind === "clean") downloadBlob(await canvasBlob(filetCleanPreview(p), "image/png"), `${slug}-preview.png`);
+    else if (kind === "hero" || kind === "heroSquare") { if (hero) downloadBlob(await canvasBlob(heroCanvas(hero.img, 2000, kind, shopName), "image/jpeg"), `${slug}-hero-${HERO_FILE[kind]}.jpg`); }
+    else if (kind === "pdf") downloadBlob(createFiletPdf(p, { paper, shop: shopName }).output("blob"), `${slug}-filet-${paper}.pdf`);
+    else if (kind === "png") downloadBlob(new Blob([(await browserChartPng(filetPngSpec(p), pngCell(p.width, p.height))) as BlobPart], { type: "image/png" }), `${slug}-filet-numbered-chart.png`);
+    else if (kind === "chart" || kind === "lace") downloadBlob(await pngOf(p, kind), `${name}-${kind}.png`);
+    else if (kind === "txt") downloadBlob(new Blob([[p.title, "", ...stitchGuide(p.terms, usedStitches(p)).map(g => `${g.title}: ${g.text}`), "", ...writtenRows(p)].join("\n")], { type: "text/plain" }), `${name}.txt`);
+    else downloadBlob(new Blob([JSON.stringify(p)], { type: "application/json" }), `${name}.filet.json`);
   }
   const lacePng = async (p: FiletPattern) => new Uint8Array(await (await pngOf(p, "lace")).arrayBuffer());
   async function designName(p: FiletPattern) {
@@ -218,14 +307,14 @@ export function FiletStudio() {
     return String(data.name).replace(/\s+/g, " ").trim().slice(0, 120);
   }
   async function pickHero(file: File) {
-    try { const url = await readFile(file), img = new Image(); img.src = url; await img.decode(); setHero({ url, img }); }
+    try { const url = await readFile(file), img = new Image(); img.src = url; await img.decode(); patch({ hero: { url, img } }); }
     catch (e) { setError(`Could not open the photo: ${message(e)}`); }
   }
-  async function listingPhotos(p: FiletPattern, shopName: string, progress: (m: string) => Promise<unknown>) {
+  async function listingPhotos(p: FiletPattern, hero: Design["hero"], shopName: string, progress: (m: string) => Promise<unknown>) {
     const files: { name: string; data: Uint8Array }[] = [], jpg = async (c: HTMLCanvasElement) => new Uint8Array(await (await canvasBlob(c, "image/jpeg")).arrayBuffer());
     if (hero) {
       await progress("Creating hero cover from your photo");
-      for (const [kind, name] of [["hero", TAPESTRY_HERO_NAME], ["heroSquare", TAPESTRY_HERO_SQUARE_NAME], ["heroTall", TAPESTRY_HERO_TALL_NAME]] as const)
+      for (const [kind, name] of [["hero", TAPESTRY_HERO_NAME], ["heroSquare", TAPESTRY_HERO_SQUARE_NAME]] as const)
         files.push({ name: `${name}.jpg`, data: await jpg(heroCanvas(hero.img, 2000, kind, shopName)) });
     }
     for (let i = 0; i < FILET_LISTING.length; i++) {
@@ -233,13 +322,13 @@ export function FiletStudio() {
       files.push({ name: `${filetListingName(i)}.jpg`, data: await jpg(renderFiletListing(p, FILET_LISTING[i].id, 2000, shopName)) });
     }
     // The 1:1 video last, numbered after the photos (Etsy's video slot).
-    const video = await listingVideo(p, shopName, progress);
+    const video = await listingVideo(p, hero, shopName, progress);
     files.push({ name: `${String(FILET_LISTING.length + 1).padStart(2, "0")}-video.${video.extension}`, data: new Uint8Array(await video.blob.arrayBuffer()) });
     const slug = productSlug(p.title, "filet-crochet");
     return files.map(f => ({ ...f, name: `${slug}-${f.name}` }));
   }
   // 1:1 listing video: the finished piece (your hero photo when uploaded, else the clean preview), then the PDF scrolling.
-  function listingVideo(p: FiletPattern, shopName: string, progress: (m: string) => Promise<unknown>) {
+  function listingVideo(p: FiletPattern, hero: Design["hero"], shopName: string, progress: (m: string) => Promise<unknown>) {
     const makePreview = () => {
       if (!hero) return filetCleanPreview(p, 1600);
       const c = document.createElement("canvas"); c.width = hero.img.naturalWidth; c.height = hero.img.naturalHeight; c.getContext("2d")!.drawImage(hero.img, 0, 0); return c;
@@ -268,19 +357,19 @@ export function FiletStudio() {
   const withSeo = (shopName: string) => shopName === DEFAULT_BRAND.name;
   const canvasBlob = (c: HTMLCanvasElement, type: string) => new Promise<Blob>((ok, fail) => c.toBlob(b => (b ? ok(b) : fail(new Error("Could not make the image."))), type, 0.9));
   async function importProject(file: File) {
-    try { commit(parseFilet(JSON.parse(await file.text()))); setPixels(null); setSource(null); } catch (e) { setError(`Could not open the project: ${message(e)}`); }
+    try { commit(parseFilet(JSON.parse(await file.text()))); patch({ pixels: null, source: null }); } catch (e) { setError(`Could not open the project: ${message(e)}`); }
   }
   function resetEditor() {
-    if (busy || !window.confirm("Reset the editor? This clears the picture, chart and hero photo. Download the project file first to keep this chart.")) return;
-    setPast([]); setFuture([]); setPattern(blankFilet(40, 30)); setSource(null); setPixels(null); setHero(null); setSelection(null); setFloating(null); setDone(""); setError("");
+    if (busy || !window.confirm("Reset this pattern? This clears its picture, chart and hero photo. Download the project file first to keep this chart.")) return;
+    patch(newDesign(undefined, active.id)); setSelection(null); setFloating(null); setDone(""); setError("");
   }
 
-  const s = filetStats(pattern);
+  const s = filetStats(pattern), ready = designs.filter(d => !isBlank(d));
   return (
     <ToolLayout columns="three" fill className={sideColumns(panels)}>
       <ToolSidebar {...sideProps(panels, "left")}>
-        <ToolPanel title="Picture" meta={<div className="flex gap-1"><Button variant="ghost" size="sm" onClick={() => window.open(location.href, "_blank", "noopener")} aria-label="Open in new tab"><ExternalLink />New tab</Button><Button variant="ghost" size="sm" disabled={busy} onClick={resetEditor} aria-label="Reset editor"><RotateCcw />Reset</Button></div>}>
-          <ImageDropzone square id="filet-image" image={source} label="Upload a picture" replaceLabel="Replace picture" onFile={f => void pick(f)} hint="Bold silhouettes and lettering work best" />
+        <ToolPanel title="Picture" meta={<div className="flex gap-1"><Button variant="ghost" size="sm" onClick={() => window.open(location.href, "_blank", "noopener")} aria-label="Open in new tab"><ExternalLink />New tab</Button><Button variant="ghost" size="sm" disabled={busy} onClick={resetEditor} aria-label="Reset this pattern"><RotateCcw />Reset</Button></div>}>
+          <ImageDropzone square id="filet-image" image={source} label="Upload pictures" replaceLabel="Replace picture" onFiles={pickFiles} hint="Bold silhouettes and lettering work best. Several pictures make several patterns." />
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Project format">
             {FILET_PRESETS.map(f => (
               <button key={f.id} type="button" role="radio" aria-checked={pattern.preset === f.id} title={f.blurb} onClick={() => applyPreset(f)}
@@ -304,7 +393,7 @@ export function FiletStudio() {
           <Hint>{pixels ? "Dark areas become blocks, light and transparent areas open mesh. Changing a setting re-converts; Undo brings back your edits." : "Upload a picture to adjust width, cut-off, invert and margins."}</Hint>
         </ToolPanel>
         <ToolPanel title="Border" meta={pattern.frame ? FRAME_STYLES.find(f => f.id === pattern.frame?.style)?.label : "None"}>
-          <label className="grid gap-1 text-base">Band width (squares)<Input type="number" min={1} max={20} value={band} onChange={e => setBand(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} /></label>
+          <label className="grid gap-1 text-base">Band width (squares)<Input type="number" min={1} max={20} value={band} onChange={e => patch({ band: Math.max(1, Math.min(20, Number(e.target.value) || 1)) })} /></label>
           <div className="grid grid-cols-3 gap-2" role="group" aria-label="Border style">
             {FRAME_STYLES.map(f => (
               <button key={f.id} type="button" title={f.blurb} aria-pressed={pattern.frame?.style === f.id} onClick={() => op({ op: "frame", style: f.id, width: band })}
@@ -328,7 +417,7 @@ export function FiletStudio() {
           <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
             <label className="grid gap-1 text-base">Width<Input type="number" min={5} max={MAX_SQUARES} value={blank.width} onChange={e => setBlank({ ...blank, width: Number(e.target.value) })} /></label>
             <label className="grid gap-1 text-base">Rows<Input type="number" min={5} max={MAX_SQUARES} value={blank.height} onChange={e => setBlank({ ...blank, height: Number(e.target.value) })} /></label>
-            <Button variant="outline" onClick={() => { setPixels(null); setSource(null); commit({ ...blankFilet(blank.width, blank.height, pattern.title, pattern.gauge), terms: pattern.terms, colour: pattern.colour }); }}>Blank</Button>
+            <Button variant="outline" onClick={() => { patch({ pixels: null, source: null }); commit({ ...blankFilet(blank.width, blank.height, pattern.title, pattern.gauge), terms: pattern.terms, colour: pattern.colour }); }}>Blank</Button>
           </div>
         </ToolDisclosure>
         <ToolDisclosure title="Thread & gauge">
@@ -364,10 +453,21 @@ export function FiletStudio() {
           <Button size="icon" variant="ghost" aria-label="Undo" title="Undo (Ctrl / Cmd Z)" disabled={!past.length} onClick={undo}><Undo /></Button>
           <Button size="icon" variant="ghost" aria-label="Redo" title="Redo" disabled={!future.length} onClick={redo}><Redo2 /></Button>
         </CanvasToolbar>
+        <div className="flex shrink-0 items-center gap-2 overflow-x-auto p-1" role="group" aria-label="Patterns">
+          {designs.map((d, i) => (
+            <div key={d.id} className="relative shrink-0">
+              <button type="button" aria-pressed={d.id === active.id} aria-label={`Pattern ${i + 1}: ${d.pattern.title}`} title={d.pattern.title} onClick={() => open(d.id)}
+                className={`block rounded-control border p-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${d.id === active.id ? "border-primary bg-secondary" : "border-border hover:bg-accent"}`}><ChartThumb pattern={d.pattern} /></button>
+              {designs.length > 1 ? <button type="button" disabled={busy} aria-label={`Remove pattern ${i + 1}: ${d.pattern.title}`} title="Remove" onClick={() => removeDesign(d)} className="absolute right-0 top-0 grid size-6 place-items-center rounded-full border border-border bg-background hover:bg-accent disabled:opacity-50"><X size={12} /></button> : null}
+            </div>
+          ))}
+          <Button variant="outline" size="sm" className="shrink-0" disabled={busy || designs.length >= MAX_DESIGNS} title="Each picture becomes its own pattern, with the open pattern's format, thread and border" onClick={() => addInput.current?.click()}><Plus />Add patterns</Button>
+          <input ref={addInput} type="file" multiple accept={IMAGE_ACCEPT} className="sr-only" tabIndex={-1} aria-hidden onChange={e => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) void addPictures(files); }} />
+        </div>
         {error ? <Alert variant="error" onDismiss={() => setError("")}>{error}</Alert> : null}
         <div className="flex min-h-0 flex-1 flex-col">
           <StitchCanvas pattern={editorPattern} mode="blocks" grid={grid} background="white" tool={tool} color={brush} brush={brushSize}
-            fitKey={`${pattern.width}x${pattern.height}`} onCommit={commitCells} onPick={c => { setBrush(c); setTool("paint"); }}
+            fitKey={`${active.id}:${pattern.width}x${pattern.height}`} onCommit={commitCells} onPick={c => { setBrush(c); setTool("paint"); }}
             selection={selection} onSelect={setSelection} floating={floating} onFloatingChange={setFloating} onFlip={flip} onPasteFloating={pasteFloating} />
         </div>
       </ToolWorkspace>
@@ -390,12 +490,14 @@ export function FiletStudio() {
           </Select>
         </ToolPanel>
         <ToolPanel title="Preview & package">
-          <Button variant="outline" disabled={busy} onClick={() => void download("clean")}><Download />Clean preview PNG</Button>
+          <Button variant="outline" disabled={busy} onClick={() => void download("lace")}><Download />Crocheted-look PNG</Button>
+          {ready.length > 1 ? <Button variant="outline" disabled={busy} onClick={() => void downloadLooks(ready)}><Download />All {ready.length} crocheted-look PNGs</Button> : null}
           <div className="grid gap-2">
             <span className="text-base font-medium">Hero mockup photo</span>
             <ImageDropzone compact id="filet-hero" image={hero?.url ?? null} label="Upload hero photo" replaceLabel="Replace hero photo" onFile={f => void pickHero(f)} hint="Included in the package" />
           </div>
           <Button disabled={busy} onClick={() => void download("zip")}><Download />Pattern package</Button>
+          {ready.length > 1 ? <Button variant="outline" disabled={busy} onClick={() => void run("zip", ready)}><Download />Package all {ready.length} patterns</Button> : null}
           {busy && (step || seoStatus) ? (
             <div className="grid gap-1 text-sm" role="status" aria-live="polite">
               {step ? <span className="flex items-center gap-2 font-semibold text-primary"><Spinner size={16} className="animate-spin" />{step}…</span> : null}
@@ -411,14 +513,11 @@ export function FiletStudio() {
               <img src={heroPreview[0]} alt="Hero cover preview (4:5)" className="w-full rounded-control border border-border" />
               {/* eslint-disable-next-line @next/next/no-img-element -- a canvas data URL, not an optimisable asset */}
               <img src={heroPreview[1]} alt="Plain square photo preview (1:1)" className="w-full rounded-control border border-border" />
-              {/* eslint-disable-next-line @next/next/no-img-element -- a canvas data URL, not an optimisable asset */}
-              <img src={heroPreview[2]} alt="Hero cover preview (3:4)" className="w-full rounded-control border border-border" />
             </div>
             <Button variant="outline" disabled={busy} onClick={() => void download("hero")}><Download />Hero cover 4:5 (.jpg)</Button>
-            <Button variant="outline" disabled={busy} onClick={() => void download("heroTall")}><Download />Hero cover 3:4 (.jpg)</Button>
             <Button variant="outline" disabled={busy} onClick={() => void download("heroSquare")}><Download />Square photo 1:1 (.jpg)</Button>
-            <Button variant="ghost" size="sm" onClick={() => setHero(null)}>Remove photo</Button>
-            <Hint>All added to the package: the 4:5 cover as photo 00 (Etsy slot 1), the plain 1:1, then the 3:4 cover.</Hint>
+            <Button variant="ghost" size="sm" onClick={() => patch({ hero: null })}>Remove photo</Button>
+            <Hint>Both added to the package: the 4:5 cover as photo 00 (Etsy slot 1), then the plain 1:1.</Hint>
           </ToolDisclosure>
         ) : null}
         <ToolDisclosure title="Pattern">
@@ -450,7 +549,7 @@ export function FiletStudio() {
           <label className="grid gap-1 text-base">Shop name<Input value={shop} placeholder="Your branding (Settings)" maxLength={60} onChange={e => setShop(e.target.value)} /></label>
           <Button variant="outline" disabled={busy} onClick={() => void download("pdf")}><Download />Pattern PDF ({paper === "a4" ? "A4" : "US Letter"})</Button>
           <Button variant="outline" disabled={busy} onClick={() => void download("png")}><Download />Numbered chart PNG</Button>
-          <Button variant="outline" disabled={busy} onClick={() => void download("lace")}><Download />Crocheted-look PNG</Button>
+          <Button variant="outline" disabled={busy} onClick={() => void download("clean")}><Download />Clean preview PNG</Button>
           <Button variant="outline" disabled={busy} onClick={() => void download("listing")}><Download />Listing images, video + Etsy SEO</Button>
           <Button variant="outline" disabled={busy} onClick={() => void download("video")}><Download />Listing video 1:1</Button>
           <Button variant="outline" disabled={busy} onClick={() => void download("chart")}><Download />Chart PNG (plain)</Button>

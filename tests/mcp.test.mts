@@ -117,6 +117,9 @@ test("displayIn sizes like the editor's frame/hoop buttons (width x height) and 
   const base = { image, autoRefine: false, colors: 2, autoColors: false, dithering: "none", removeBackground: false, fabricCount: 14 };
   const frame = await call("create_pattern", { ...base, displayIn: { kind: "frame", width: 5, height: 7 } });
   assert.deepEqual([frame.chartWidth, frame.chartHeight], [63, 91], "5x7 frame = 4.5 x 6.5 in = 63 x 91 on 14 ct");
+  const metric = await call("create_pattern", { ...base, displayIn: { kind: "frame", width: 30 / 2.54, height: 30 / 2.54 }, pdfSettings: { units: "cm" } });
+  const saved: Pattern = JSON.parse(await readFile(metric.file, "utf8"));
+  assert.deepEqual([metric.chartWidth, saved.pdfSettings?.units, saved.pdfSettings?.display?.kind], [158, "cm", "frame"], "a 30 x 30 cm frame keeps its unit for the PDF");
   const hoop = await call("create_pattern", { ...base, displayIn: { kind: "hoop", width: 8 } });
   assert.deepEqual([hoop.chartWidth, hoop.chartHeight], [98, 98], "8-inch hoop = 7 x 7 in");
   const edited = await call("edit_pattern", { pattern: frame.file, mergeRareColors: 30 });
@@ -449,6 +452,22 @@ test("create_bundle_patterns uses shared settings, own settings per design, and 
   assert.deepEqual([used.settingsUsed.colors, used.settingsUsed.sampling, used.pdfSettings.display.kind], [BUNDLE_DEFAULTS.colors, BUNDLE_DEFAULTS.sampling, "hoop"], "the page's defaults");
   const wrong = await client.callTool({ name: "create_bundle_patterns", arguments: { designs: [{ image }], size: "9x99" } }).catch(() => ({ isError: true })) as { isError?: boolean };
   assert.ok(wrong.isError);
+});
+
+test("create_pattern_cover makes the 3:4 cover and export_listing puts it first", async () => {
+  const file = (await call("create_pattern", { image: "public/example-goose.png", title: "Cover Goose", widthStitches: 30 })).file, photo = "public/example-goose.png";
+  const { cover } = await call("create_pattern_cover", { pattern: file, photo });
+  const { width, height } = await (await import("sharp")).default(cover).metadata();
+  assert.deepEqual([path.basename(cover), width, height], ["cover-goose-cover.jpg", 2000, 2667]);
+  const usual = await readFile(cover), typed = await call("create_pattern_cover", { pattern: file, photo, coverText: "Other words" });
+  assert.ok(!usual.equals(await readFile(typed.cover)), "the typed heading changes the cover");
+  const plain = { patterns: [file], delivery: "agent", video: false, seo: false, scenes: ["frame-photo"] };
+  const out = await call("export_listing", { ...plain, cover: photo, aiPhoto: true });
+  const first = out.files.find((f: string) => path.basename(f) === "01-cover.jpg");
+  assert.ok(first && usual.equals(await readFile(first)), "the same cover is listing image 01");
+  assert.deepEqual(out.imageTasks.map((t: { saveAs: string }) => path.basename(t.saveAs)), ["02-detail-ai-photo.jpg"], "no second hero");
+  const two = await call("export_listing", { ...plain, patterns: [file, file], cover: photo });
+  assert.ok(!two.files.some((f: string) => f.endsWith("01-cover.jpg")) && two.notes.some((n: string) => /package_pattern_bundle/.test(n)));
 });
 
 test("package_pattern_bundle splits buyer PDFs into zips and orders the listing images", async () => {

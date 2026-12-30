@@ -1,4 +1,6 @@
 // Etsy listing SEO shared by the editor and the /api/seo route.
+import { measurementNumber, type MeasurementUnit } from "./measurement";
+import { sizeArticle } from "./pdf-settings";
 import type { Pattern } from "./types";
 // Seed keyword pool from the eRank research (Nov 2026, US Etsy), grouped by role: anchors (what the item is) and
 // descriptors build the title; the 5 W groups (who/what/where/when/why) fill the tags. Keywords the user adds are kept
@@ -132,12 +134,12 @@ export type SeoFacts = {
   // Only true when the listing photos include AI-generated mockups.
   aiMockups?: boolean;
   // The frame/hoop/Q-Snap picked in the editor (inches) and the fabric count it was sized on; wins over the table.
-  display?: { kind: "frame" | "hoop" | "qsnap"; width: number; height: number; count: number };
+  display?: { kind: "frame" | "hoop" | "qsnap"; width: number; height: number; count: number; units?: MeasurementUnit };
 };
 export function seoFactsFor(p: Pattern, extra: Pick<SeoFacts, "patternKeeper" | "aiMockups"> = {}): SeoFacts {
   const used = new Set(p.cells.filter(c => c >= 0));
   const d = p.pdfSettings?.display;
-  return { name: p.title, width: p.canvas?.width ?? p.width, height: p.canvas?.height ?? p.height, stitches: p.cells.filter(c => c >= 0).length, colors: used.size, fullOnly: ![...used].some(i => p.palette[i]?.half), ...(d ? { display: { ...d, count: p.fabricCount } } : {}), ...extra };
+  return { name: p.title, width: p.canvas?.width ?? p.width, height: p.canvas?.height ?? p.height, stitches: p.cells.filter(c => c >= 0).length, colors: used.size, fullOnly: ![...used].some(i => p.palette[i]?.half), ...(d ? { display: { ...d, count: p.fabricCount, ...(p.pdfSettings?.units ? { units: p.pdfSettings.units } : {}) } } : {}), ...extra };
 }
 
 // Etsy combines title and tag words, so short titles and tags that only repeat title words lose searches.
@@ -172,9 +174,10 @@ export function sizeLabel(width: number, height: number) {
 }
 // The name printed on the PDFs: the short subject from the SEO title rules plus the size ("Blue Hair Boy - 5x7"). The
 // frame/hoop picked in the editor wins; the stitch-count table is only the fallback.
-export function pdfTitle(subject: string, width: number, height: number, display?: { kind: string; width: number; height: number }) {
-  const size = !display ? sizeLabel(width, height) : display.kind === "hoop" ? `${display.width}" Hoop` : `${display.width}x${display.height}${display.kind === "qsnap" ? " Q-Snap" : ""}`;
-  const name = subject.replace(/\s+-\s+\S+( Hoop| Q-Snap)?$/, "").replace(/\b(counted\s+)?cross stitch( pattern| chart)?\b|\bpattern\b/gi, "").replace(/\s{2,}/g, " ").trim();
+export function pdfTitle(subject: string, width: number, height: number, display?: { kind: string; width: number; height: number }, units: MeasurementUnit = "in") {
+  const num = (inches: number) => measurementNumber(inches, units), cm = units === "cm" ? " cm" : "";
+  const size = !display ? sizeLabel(width, height) : display.kind === "hoop" ? `${num(display.width)}${cm || "\""} Hoop` : `${num(display.width)}x${num(display.height)}${cm}${display.kind === "qsnap" ? " Q-Snap" : ""}`;
+  const name = subject.replace(/\s+-\s+\S+( cm)?( Hoop| Q-Snap)?$/, "").replace(/\b(counted\s+)?cross stitch( pattern| chart)?\b|\bpattern\b/gi, "").replace(/\s{2,}/g, " ").trim();
   return name ? `${name} - ${size}` : "";
 }
 // The subject part of an SEO title: its first comma string without the anchor ("Blue Hair Boy Cross Stitch Pattern, ..." -> "Blue Hair Boy").
@@ -186,8 +189,9 @@ export function seoSubject(title: string) {
 export function fitLine(f: Pick<SeoFacts, "width" | "height" | "display">) {
   const d = f.display;
   if (!d) return frameFitLine(f.width, f.height);
-  const what = d.kind === "hoop" ? `${d.width}" hoop` : `${d.width}x${d.height} ${d.kind === "qsnap" ? "Q-Snap" : "frame"}`;
-  return `Fits ${/^(8|11)(?!\d)/.test(what) ? "an" : "a"} ${what} on ${d.count} ct Aida.`;
+  const num = (inches: number) => measurementNumber(inches, d.units ?? "in"), cm = d.units === "cm" ? " cm" : "";
+  const what = d.kind === "hoop" ? `${num(d.width)}${cm || "\""} hoop` : `${num(d.width)}x${num(d.height)}${cm} ${d.kind === "qsnap" ? "Q-Snap" : "frame"}`;
+  return `Fits ${sizeArticle(what)} ${what} on ${d.count} ct Aida.`;
 }
 const size = (f: SeoFacts, count: number, pad = 0) => `${(f.width / count + pad * 2).toFixed(2)}" x ${(f.height / count + pad * 2).toFixed(2)}"`;
 export function patternDetails(f: SeoFacts) {
@@ -302,6 +306,6 @@ export function parseSeoFacts(raw: unknown): SeoFacts | undefined {
   if (!width || !height || stitches === undefined || !colors || typeof r.name !== "string") return;
   const d = r.display as Record<string, unknown> | undefined, inches = (v: unknown) => typeof v === "number" && v > 0 && v <= 60 ? v : undefined;
   const display = d && typeof d === "object" && (d.kind === "frame" || d.kind === "hoop" || d.kind === "qsnap") && inches(d.width) && inches(d.height) && n(d.count, 60)
-    ? { kind: d.kind as "frame" | "hoop" | "qsnap", width: d.width as number, height: d.height as number, count: d.count as number } : undefined;
+    ? { kind: d.kind as "frame" | "hoop" | "qsnap", width: d.width as number, height: d.height as number, count: d.count as number, ...(d.units === "cm" ? { units: "cm" as const } : {}) } : undefined;
   return { name: r.name.slice(0, 140), width, height, stitches, colors, fullOnly: r.fullOnly === true, patternKeeper: r.patternKeeper === true, aiMockups: r.aiMockups === true, ...(display ? { display } : {}) };
 }

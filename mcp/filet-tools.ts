@@ -9,10 +9,11 @@ import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { applyFiletOps, laceCell, blankFilet, chartGeometry, convertToFilet, filetComplexity, filetPresetConvert, FILET_PRESETS, getFiletPreset, presetHeight, drawChart, drawLace, filetFilename, filetStats, MAX_SQUARES, parseFilet, stitchGuide, textGrid, THREADS, threadPreset, writtenRows, type FiletOp, type FiletPattern } from "../lib/filet.ts";
 import { filetFiles } from "../lib/filet-files.ts";
 import { productSlug } from "../lib/craft-pdf.ts";
+import { uniqueSlugs } from "../lib/bundle-pattern.ts";
 import { chartPng, datedFolder, gatherFiles, home, packageList, put, zipBytes } from "./craft-common.ts";
 import { createFiletPdf } from "../lib/filet-pdf.ts";
-import { FILET_HERO_HEADING, FILET_LISTING, filetCleanPreview, filetListingName, renderFiletListing } from "../lib/filet-listing.ts";
-import { renderTapestryHero, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME, TAPESTRY_HERO_TALL_NAME, HERO_TALL } from "../lib/tapestry-listing.ts";
+import { FILET_HERO_HEADING, FILET_LISTING, filetCleanPreview, filetListingName, renderFiletHero, renderFiletListing } from "../lib/filet-listing.ts";
+import { TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME } from "../lib/tapestry-listing.ts";
 import { brand, DEFAULT_BRAND } from "../lib/brand.ts";
 import { seoText, type SeoResult } from "../lib/seo.ts";
 import { DEFAULT_FILET_KEYWORDS } from "../lib/filet-seo.ts";
@@ -111,17 +112,18 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
     return { title: p.title, width: p.width, height: p.height, preset: p.preset ?? "custom", border: p.frame?.style ?? "none", skill: filetComplexity(p).text, blocks: s.blocks, spaces: s.spaces, lacets: s.lacets, bars: s.bars, thread: s.thread, foundationChain: s.foundationChain, finishedInches: { width: +s.inches.width.toFixed(2), height: +s.inches.height.toFixed(2) }, gauge: p.gauge, terms: p.terms, ...(p.width <= 100 && p.height <= 100 ? { grid: textGrid(p) } : { grid: "Too large to print here: use view_filet_pattern with an area." }) };
   };
 
-  tool("create_filet_pattern", `Turn an image into a FILET CROCHET chart (not cross stitch): each square is a filled block (dark areas) or an open space (light/transparent areas). Saves a .filet.json (opens in the app's Filet crochet page), chart PNG, crocheted-look PNG and, by default, the customer package: infographic PDF on A4 and US Letter, numbered chart PNG, crocheted-look PNG and a zip of the four (deliver the zip), plus the instructions as .txt. Pick a project format with preset (wall-hanging = the shop reference 86 × 126 size), or size by widthSquares or widthInches (height follows the picture and the gauge unless heightSquares is set; at most ${MAX_SQUARES} per side). The result's grid prints '#' = block, '.' = space, 'v' = lacet, '=' = bar (lacets/bars span 2 squares), rows numbered from the bottom (row 1 is worked first). Add lacets/bars with edit_filet_pattern op "pair".`, {
-    image: z.string().describe("Image path, http(s) URL or data URL. High-contrast silhouettes and lettering convert best."),
+  tool("create_filet_pattern", `Turn an image (or several at once with images, one pattern each) into a FILET CROCHET chart (not cross stitch): each square is a filled block (dark areas) or an open space (light/transparent areas). Saves a .filet.json (opens in the app's Filet crochet page), chart PNG, crocheted-look PNG and, by default, the customer package: infographic PDF on A4 and US Letter, numbered chart PNG, crocheted-look PNG and a zip of the four (deliver the zip), plus the instructions as .txt. Pick a project format with preset (wall-hanging = the shop reference 86 × 126 size), or size by widthSquares or widthInches (height follows the picture and the gauge unless heightSquares is set; at most ${MAX_SQUARES} per side). The result's grid prints '#' = block, '.' = space, 'v' = lacet, '=' = bar (lacets/bars span 2 squares), rows numbered from the bottom (row 1 is worked first). Add lacets/bars with edit_filet_pattern op "pair".`, {
+    image: z.string().optional().describe("Image path, http(s) URL or data URL. High-contrast silhouettes and lettering convert best."),
+    images: z.array(z.object({ image: z.string(), title: z.string().min(1).max(120).describe("Names this pattern's files; different for each image.") })).min(1).max(30).optional().describe("Several images made into one pattern each, all with the settings of this call. Use instead of image and title; returns { patterns, failed }."),
     widthSquares: z.number().int().min(5).max(MAX_SQUARES).optional().describe("Chart width in squares (default 60)."),
     widthInches: z.number().min(1).max(100).optional().describe("Finished width in inches; squares = inches × gauge."),
     heightSquares: z.number().int().min(5).max(MAX_SQUARES).optional(),
     threshold: z.number().min(1).max(254).optional().describe("Darkness cut-off 0–255 (default: automatic, Otsu). Lower = fewer blocks."),
     invert: z.boolean().default(false).describe("Light areas become blocks instead of dark."),
-    cleanup: z.boolean().default(true).describe("Flip lone squares that differ from all neighbours."),
-    crop: z.boolean().default(true).describe("Crop the picture to its design before sizing."),
+    cleanup: z.boolean().default(false).describe("Flip lone squares that differ from all neighbours."),
+    crop: z.boolean().default(false).describe("Crop the picture to its design before sizing."),
     preset: z.enum(PRESET_IDS).optional().describe(`Project format (sets width, rows from the gauge and fits the whole picture, never stretched): ${FILET_PRESETS.map(f => `${f.id} = ${f.label} ${f.ratio.width}:${f.ratio.height}, ${f.width} meshes`).join("; ")}. widthSquares still overrides the width.`),
-    margins: z.boolean().default(true).describe("With a preset: crop to the design and fit it inside the preset's open margin."),
+    margins: z.boolean().default(false).describe("With a preset: crop to the design and fit it inside the preset's open margin."),
     border: z.object({ frame: z.number().int().min(0).max(20), margin: z.number().int().min(0).max(20) }).optional().describe("Plain border: open margin rings then solid frame rings around the design."),
     frame: z.object({ style: z.enum(FRAME_IDS), width: z.number().int().min(1).max(20) }).optional().describe("Border preset (after any plain border): same styles as edit op \"frame\"."),
     pdf: z.boolean().default(true),
@@ -129,18 +131,33 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
     shop: shopArg,
     ...meta,
   }, async a => {
-    const pixels = await pixelsFrom(await readSource(a.image));
-    const base = withMeta(blankFilet(1, 1, a.title || "Filet crochet pattern"), a);
-    const pr = getFiletPreset(a.preset), width = a.widthSquares ?? (a.widthInches ? Math.round(a.widthInches * base.gauge.squaresPerInch) : pr?.width ?? 60);
-    const fit = pr ? { ...filetPresetConvert(pr, base.gauge, a.margins), width, height: a.heightSquares ?? presetHeight(width, pr.ratio, base.gauge) } : { width, height: a.heightSquares, crop: a.crop };
-    const { threshold, ...converted } = convertToFilet(pixels, { ...fit, threshold: a.threshold, invert: a.invert, cleanup: a.cleanup }, { ...base, ...(pr ? { preset: pr.id } : {}) });
-    const ops: FiletOp[] = [...(a.border ? [{ op: "border" as const, ...a.border }] : []), ...(a.frame ? [{ op: "frame" as const, ...a.frame }] : [])];
-    const p = ops.length ? applyFiletOps(converted, ops) : converted;
-    const { files, lace } = await write(p, path.join(dirFor(p), `${filetFilename(p.title)}.filet.json`), { pdf: a.pdf, paper: a.paper, shop: a.shop });
-    return ok({ ...files, thresholdUsed: threshold, ...summary(p), next: "Check the crocheted-look image. Fix squares with edit_filet_pattern (lower/raise threshold or invert by calling create_filet_pattern again), then create_filet_pdf." }, [await thumb(lace)]);
+    const make = async (image: string, title?: string) => {
+      const pixels = await pixelsFrom(await readSource(image));
+      const base = withMeta(blankFilet(1, 1, title || "Filet crochet pattern"), { ...a, title });
+      const pr = getFiletPreset(a.preset), width = a.widthSquares ?? (a.widthInches ? Math.round(a.widthInches * base.gauge.squaresPerInch) : pr?.width ?? 60);
+      const fit = pr ? { ...filetPresetConvert(pr, base.gauge, a.margins), width, height: a.heightSquares ?? presetHeight(width, pr.ratio, base.gauge) } : { width, height: a.heightSquares, crop: a.crop };
+      const { threshold, ...converted } = convertToFilet(pixels, { ...fit, threshold: a.threshold, invert: a.invert, cleanup: a.cleanup }, { ...base, ...(pr ? { preset: pr.id } : {}) });
+      const ops: FiletOp[] = [...(a.border ? [{ op: "border" as const, ...a.border }] : []), ...(a.frame ? [{ op: "frame" as const, ...a.frame }] : [])];
+      const p = ops.length ? applyFiletOps(converted, ops) : converted;
+      const { files, lace } = await write(p, path.join(dirFor(p), `${filetFilename(p.title)}.filet.json`), { pdf: a.pdf, paper: a.paper, shop: a.shop });
+      return { data: { ...files, thresholdUsed: threshold, ...summary(p) }, thumb: await thumb(lace) };
+    };
+    const next = "Check the crocheted-look image. Fix squares with edit_filet_pattern (lower/raise threshold or invert by calling create_filet_pattern again), then create_filet_pdf.";
+    if (!a.images) {
+      if (!a.image) throw new Error("Give image, or images for several patterns.");
+      const made = await make(a.image, a.title);
+      return ok({ ...made.data, next }, [made.thumb]);
+    }
+    if (a.image || a.title) throw new Error("Use images (each with its own title) or image and title, not both.");
+    // Files are named after the title, so two equal names would overwrite each other.
+    if (new Set(a.images.map(i => filetFilename(i.title).toLowerCase())).size < a.images.length) throw new Error("Give every image a different title.");
+    const made: Awaited<ReturnType<typeof make>>[] = [], failed: { title: string; error: string }[] = [];
+    for (const i of a.images) try { made.push(await make(i.image, i.title)); } catch (e) { failed.push({ title: i.title, error: e instanceof Error ? e.message : String(e) }); }
+    if (!made.length) throw new Error(failed.map(f => `${f.title}: ${f.error}`).join(" "));
+    return ok({ patterns: made.map(m => m.data), failed, next }, made.map(m => m.thumb));
   });
 
-  tool("edit_filet_pattern", "Edit a filet crochet chart (.filet.json): set squares to block/space/toggle by points or rectangle, place lacets and bars (2 squares each), invert, mirror a half, flip, add plain border rings or a border preset (op frame: corner triangles, folk lace, speckled lace, sawtooth, rope, art deco fans…; op unframe removes it), remove lone squares, trim open edges; and change title, terms, gauge, colour or notes. Coordinates are as printed on the chart: column 1 = left, row 1 = BOTTOM. Saves a new version (earlier files are the undo history) with fresh PNGs; pdf: true also rebuilds the PDF.", {
+  tool("edit_filet_pattern", "Edit a filet crochet chart (.filet.json): set squares to block/space/toggle by points or rectangle, place lacets and bars (2 squares each), invert, mirror a half, flip, add plain border rings or a border preset (op frame: solid, folk lace, speckled lace, sawtooth, rope…; op unframe removes it), remove lone squares, trim open edges; and change title, terms, gauge, colour or notes. Coordinates are as printed on the chart: column 1 = left, row 1 = BOTTOM. Saves a new version (earlier files are the undo history) with fresh PNGs; pdf: true also rebuilds the PDF.", {
     file: z.string().describe(".filet.json path or URL."),
     ops: z.array(opSchema).max(200).default([]),
     pdf: z.boolean().default(false),
@@ -183,15 +200,17 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
   tool("export_filet_listing", `Everything to list a filet crochet pattern on Etsy, like export_tapestry_listing: <slug>-export/ with <slug>-order-download/ (the 4 buyer files: A4 PDF, US Letter PDF, numbered chart PNG, crocheted-look PNG; the only subfolder) and, in the main folder, ${FILET_LISTING.length} square listing photos (${FILET_LISTING.map(l => l.label.toLowerCase()).join(", ")}), a 1:1 video, <slug>-etsy-seo.txt (title, description, 13 tags; SoraStitch only, needs OPENAI_API_KEY) and <slug>-all-files.zip of the whole folder.`, {
     file: z.string().optional(),
     files: z.array(z.string()).min(1).max(30).optional().describe("Several .filet.json files exported at the same time (the SEO AI calls run in parallel). Use instead of file."),
+    folder: z.string().optional().describe("One folder for everything: each pattern's <slug>-export folder and zip go in here (default: next to each pattern file)."),
     seo: z.boolean().default(true).describe("Write the Etsy SEO text file (retried; the export fails without it). SoraStitch only: other shops never get it."),
     video: z.boolean().default(true).describe("Write 06-video.mp4, the 1:1 listing video (clean preview, then the pattern PDF scrolling; needs ffmpeg)."),
     keywords: z.array(z.string().max(60)).max(100).optional().describe("Extra keywords added to the filet keyword pool."),
     shop: shopArg,
   }, async a => {
     const shop = brand({ shopName: a.shop }).name;
-    async function exportOne(file: string) {
-      const p = await load(file), slug = productSlug(p.title, "filet-crochet"), base = /^https?:\/\//i.test(file) ? dirFor(p) : path.dirname(path.resolve(file));
-      const dir = path.join(base, `${slug}-export`), entries = (await filetFiles(p, chartPng, shop, lacePng)).map(e => ({ ...e, name: `${slug}-order-download/${e.name}` }));
+    // name: the pattern's folder and zip name, numbered when two patterns share a title.
+    async function exportOne(file: string, name?: string) {
+      const p = await load(file), slug = productSlug(p.title, "filet-crochet"), out = name ?? slug, base = a.folder ? home(a.folder) : /^https?:\/\//i.test(file) ? dirFor(p) : path.dirname(path.resolve(file));
+      const dir = path.join(base, `${out}-export`), entries = (await filetFiles(p, chartPng, shop, lacePng)).map(e => ({ ...e, name: `${slug}-order-download/${e.name}` }));
       for (let i = 0; i < FILET_LISTING.length; i++) entries.push({ name: `${filetListingName(i)}.jpg`, data: await (renderFiletListing(p, FILET_LISTING[i].id, 2000, shop) as unknown as Canvas).encode("jpeg", 90) });
       if (a.video) {
         const tmp = path.join(base, `${slug}-video-${randomUUID()}.mp4`);
@@ -204,12 +223,13 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
         catch (e) { if (attempt >= 3) throw new Error(`Etsy SEO could not be written, so no zip was made: ${(e as Error).message}`); }
       }
       const saved = await Promise.all(entries.map(e => save(path.join(dir, e.name), e.data)));
-      const zip = await save(path.join(base, `${slug}-all-files.zip`), await zipBytes(entries.map(e => ({ ...e, name: `${slug}-export/${e.name}` }))));
+      const zip = await save(path.join(base, `${out}-all-files.zip`), await zipBytes(entries.map(e => ({ ...e, name: `${out}-export/${e.name}` }))));
       return { p, folder: dir, files: saved, zip };
     }
     const lace = (p: FiletPattern) => thumb(png(p, "lace"));
     if (a.files) {
-      const done = await Promise.all(a.files.map(f => exportOne(f).then(r => r, (e: Error) => ({ error: `${f}: ${e.message}` }))));
+      const titles = await Promise.all(a.files.map(f => load(f).then(p => p.title, () => "unreadable"))), names = a.folder ? uniqueSlugs(titles.map(t => productSlug(t, "filet-crochet"))) : [];
+      const done = await Promise.all(a.files.map((f, i) => exportOne(f, names[i]).then(r => r, (e: Error) => ({ error: `${f}: ${e.message}` }))));
       const good = done.filter((r): r is Awaited<ReturnType<typeof exportOne>> => !("error" in r));
       return ok({ exports: done.map(r => "error" in r ? r : { folder: r.folder, files: r.files, zip: r.zip, title: r.p.title }) }, await Promise.all(good.map(r => lace(r.p))));
     }
@@ -223,18 +243,27 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
   const folderFor = (f?: string) => datedFolder("filet", f), slugOf = (name: string) => productSlug(name, "filet-crochet");
   const heroJpgs = async (photo: string, shop?: string) => {
     const img = await loadImage(await readSource(home(photo))) as unknown as CanvasImageSource & { width: number; height: number }, name = brand({ shopName: shop }).name;
-    const jpg = (square: boolean, ratio?: number) => (renderTapestryHero(null, img, 2000, square, name, FILET_HERO_HEADING, ratio) as unknown as Canvas).encode("jpeg", 92);
-    return { cover: await jpg(false), square: await jpg(true), tall: await jpg(false, HERO_TALL) };
+    const jpg = (square: boolean) => (renderFiletHero(img, 2000, square, name) as unknown as Canvas).encode("jpeg", 92);
+    return { cover: await jpg(false), square: await jpg(true) };
   };
 
-  tool("save_filet_preview", "Save the CLEAN PREVIEW PNG of a filet chart (the design alone: black blocks on white at the finished piece's proportions, no grid or numbers) to the Downloads folder. Use it to make the hero photo.", {
-    file: z.string(), folder: folderArg,
+  tool("save_filet_preview", "Save the CLEAN PREVIEW PNG of a filet chart (the design alone: black blocks on white at the finished piece's proportions, no grid or numbers) to the Downloads folder (several at once with files). Use it to make the hero photo.", {
+    file: z.string().optional(),
+    files: z.array(z.string()).min(1).max(30).optional().describe("Several .filet.json files; same titles are numbered. Use instead of file; returns { previews }."),
+    look: z.enum(["clean", "crocheted"]).default("clean").describe("crocheted = the crocheted-look PNG (<slug>-crocheted-look.png) instead of the clean preview."),
+    folder: folderArg,
   }, async a => {
-    const p = await load(a.file), img = await (filetCleanPreview(p) as unknown as Canvas).encode("png");
-    return ok({ preview: await put(folderFor(a.folder), `${slugOf(p.title)}-preview.png`, img), title: p.title }, [await thumb(img)]);
+    if (Boolean(a.file) === Boolean(a.files)) throw new Error("Give file, or files for several patterns.");
+    const patterns = await Promise.all((a.files ?? [a.file!]).map(load)), names = uniqueSlugs(patterns.map(p => slugOf(p.title)));
+    const previews: { preview: string; title: string }[] = [], thumbs: Buffer[] = [];
+    for (const [i, p] of patterns.entries()) {
+      const crocheted = a.look === "crocheted", img = crocheted ? png(p, "lace") : await (filetCleanPreview(p) as unknown as Canvas).encode("png");
+      previews.push({ preview: await put(folderFor(a.folder), `${names[i]}-${crocheted ? "crocheted-look" : "preview"}.png`, img), title: p.title }); thumbs.push(await thumb(img));
+    }
+    return ok(a.files ? { previews } : previews[0], thumbs);
   });
 
-  tool("create_filet_hero", `Make the hero mockup from a photo (the user's photo made from the clean preview): ${TAPESTRY_HERO_NAME}.jpg (4:5 cover with the "${FILET_HERO_HEADING}" heading and INSTANT PDF badge), ${TAPESTRY_HERO_SQUARE_NAME}.jpg (1:1, photo with the INSTANT PDF badge, no heading) and ${TAPESTRY_HERO_TALL_NAME}.jpg (the cover at 3:4). Saved in <folder>/<slug>-hero/.`, {
+  tool("create_filet_hero", `Make the hero mockup from a photo (the user's photo made from the clean preview): ${TAPESTRY_HERO_NAME}.jpg (4:5 cover with the "${FILET_HERO_HEADING}" heading and INSTANT PDF badge) and ${TAPESTRY_HERO_SQUARE_NAME}.jpg (1:1, photo with the INSTANT PDF badge, no heading). Saved in <folder>/<slug>-hero/.`, {
     photo: z.string().describe("Photo path, URL or data URL."),
     name: z.string().max(120).optional().describe("Pattern name (or pass file)."),
     file: z.string().optional().describe(".filet.json: its title names the files."),
@@ -242,10 +271,10 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
     folder: folderArg,
   }, async a => {
     const name = a.name ?? (a.file ? (await load(a.file)).title : path.parse(a.photo).name), dir = path.join(folderFor(a.folder), `${slugOf(name)}-hero`), h = await heroJpgs(a.photo, a.shop);
-    return ok({ cover: await put(dir, `${TAPESTRY_HERO_NAME}.jpg`, h.cover), square: await put(dir, `${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square), tall: await put(dir, `${TAPESTRY_HERO_TALL_NAME}.jpg`, h.tall) }, [await thumb(h.cover), await thumb(h.square), await thumb(h.tall)]);
+    return ok({ cover: await put(dir, `${TAPESTRY_HERO_NAME}.jpg`, h.cover), square: await put(dir, `${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square) }, [await thumb(h.cover), await thumb(h.square)]);
   });
 
-  tool("package_filet", "Combine each filet pattern's files into ONE zip per pattern: every file the user supplies (files, folders keep their name, zips are unpacked) plus the hero mockup (4:5 + 1:1 + 3:4, rendered from the hero photo). Only the *-order-download folder (buyer files) stays a folder. Writes <folder>/<slug>-filet-pattern.zip per pattern.", {
+  tool("package_filet", "Combine each filet pattern's files into ONE zip per pattern: every file the user supplies (files, folders keep their name, zips are unpacked) plus the hero mockup (4:5 + 1:1, rendered from the hero photo). Only the *-order-download folder (buyer files) stays a folder. Writes <folder>/<slug>-filet-pattern.zip per pattern.", {
     patterns: z.array(z.object({
       name: z.string().min(1).max(120).describe("Pattern name: names the zip."),
       files: z.array(z.string()).min(1).describe("The user's files for this pattern: file, folder or zip paths."),
@@ -257,7 +286,7 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
     const results = [];
     for (const pt of a.patterns) {
       const entries = await gatherFiles(pt.name, pt.files);
-      if (pt.hero) { const h = await heroJpgs(pt.hero, a.shop); entries.set(`${TAPESTRY_HERO_NAME}.jpg`, h.cover); entries.set(`${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square); entries.set(`${TAPESTRY_HERO_TALL_NAME}.jpg`, h.tall); }
+      if (pt.hero) { const h = await heroJpgs(pt.hero, a.shop); entries.set(`${TAPESTRY_HERO_NAME}.jpg`, h.cover); entries.set(`${TAPESTRY_HERO_SQUARE_NAME}.jpg`, h.square); }
       const list = packageList(entries);
       results.push({ name: pt.name, zip: await put(folderFor(a.folder), `${slugOf(pt.name)}-filet-pattern.zip`, await zipBytes(list)), files: list.map(e => e.name) });
     }

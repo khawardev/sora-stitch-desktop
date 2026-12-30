@@ -111,3 +111,40 @@ test("written rows always rebuild the chart exactly (random charts with lacets a
   }
   assert.throws(() => verifyFilet({ width: 2, height: 1, cells: [0, 9] }), /do not match/);
 });
+
+// Shapes drawn at 4x and averaged down, so edges fall between pixels as in real artwork. Returns the chart's rows.
+function drawn(W: number, H: number, ink: (x: number, y: number) => boolean, width: number, height: number) {
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data.set([...new Array(3).fill(ink(x + 0.5, y + 0.5) ? 0 : 255), 255], (y * W + x) * 4);
+  const p = convertToFilet({ width: W, height: H, data }, { width, height, crop: false, cleanup: false }, blankFilet(5, 5));
+  return Array.from({ length: height }, (_, y) => p.cells.slice(y * width, (y + 1) * width).join(""));
+}
+test("conversion: copies of a motif get the same squares, and a mirrored picture stays mirrored", () => {
+  // A ring with a thin bar under it, four times, at a spacing that never lands on whole rows.
+  const motif = (x: number, y: number) => { const d = Math.hypot(x - 203, y - 70); return (d < 60 && d > 33) || (Math.abs(x - 203) < 70 && y > 142 && y < 158); };
+  const step = 213, rows = drawn(400, 4 * step, (x, y) => motif(x, (y % step)), 40, 85);
+  const text = rows.join("\n").split(/(?:^0+$\n?)+/m).filter(Boolean).map(t => t.trim());
+  assert.equal(text.length % 4, 0); // ring and bar, or both together, per copy
+  const per = text.length / 4;
+  for (let k = 1; k < 4; k++) assert.deepEqual(text.slice(k * per, (k + 1) * per), text.slice(0, per), `copy ${k + 1}`);
+  const strip = rows.map(r => r.replace(/^0+|0+$/g, ""));
+  for (const r of strip) assert.equal(r, [...r].reverse().join(""));
+});
+test("conversion: a difference between two mirrored halves is kept, also on a black background", () => {
+  const face = (x: number, y: number) => Math.hypot(x - 200, y - 200) < 150 && !(Math.hypot(x - 140, y - 160) < 22);
+  for (const flip of [false, true]) {
+    const rows = drawn(400, 400, (x, y) => face(x, y) !== flip, 40, 40), eye = flip ? "1" : "0";
+    assert.equal(rows[16][14], eye); assert.notEqual(rows[16][25], eye);
+  }
+});
+test("conversion: a gap thinner than a square stays open", () => {
+  const rows = drawn(400, 400, (x, y) => Math.abs(x - 200) < 150 && Math.abs(y - 200) < 150 && !(y > 203 && y < 210), 40, 40);
+  assert.ok(rows.some((r, i) => i > 10 && i < 30 && /^0+$/.test(r)));
+});
+test("conversion: a plain square stays a plain square wherever it sits on the grid", () => {
+  for (const w of [60, 120, 200]) for (const at of [40, 50, 53, 57]) {
+    const rows = drawn(300, 300, (x, y) => x > at && x < at + w && y > at && y < at + w, 60, 53), filled = rows.filter(r => r.includes("1"));
+    assert.equal(new Set(filled).size, 1, `${w} at ${at}`); assert.match(filled[0], /^0+1+0+$/);
+    assert.ok(Math.abs(filled[0].replaceAll("0", "").length - w / 5) <= 1 && Math.abs(filled.length - w * 53 / 300) <= 1.01, `${w} at ${at}: size`);
+  }
+});

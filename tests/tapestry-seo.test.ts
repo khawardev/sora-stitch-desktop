@@ -77,11 +77,15 @@ test("border presets: remove and swap work any time, including after a save/relo
     assert.deepEqual([removed.width, removed.height, removed.cells], [W, H, base.cells], `${id}: remove restores the chart exactly`);
     assert.equal(removed.frame, undefined);
   }
+  // A saved chart with a style that no longer exists keeps its look, and the border still comes off.
+  const old = applyTapestryOps(base, [{ op: "frame", style: "stepped", colour: 0, width: 2 }]);
+  const opened = parseTapestry({ ...old, frame: { ...old.frame, style: "corners" } });
+  assert.deepEqual(opened.cells, old.cells); assert.deepEqual(applyTapestryOps(opened, [{ op: "unframe" }]).cells, base.cells);
   // Swap: a second preset replaces the first (same size as one border, not two).
   const once = applyTapestryOps(base, [{ op: "frame", style: "stepped", colour: 0, width: 2 }]);
-  const swapped = applyTapestryOps(once, [{ op: "frame", style: "corners", colour: 0, width: 2 }]);
+  const swapped = applyTapestryOps(once, [{ op: "frame", style: "corner-dots", colour: 0, width: 2 }]);
   assert.equal(swapped.width, once.width);
-  assert.equal(swapped.frame?.style, "corners");
+  assert.equal(swapped.frame?.style, "corner-dots");
   // A hand edit made after the border is kept when it is removed.
   const g = once.frame!.grow, edited = applyTapestryOps(once, [{ op: "set", colour: 0, points: [[g + 35, g + 10]] }]);
   const back = applyTapestryOps(edited, [{ op: "unframe" }]);

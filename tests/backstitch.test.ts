@@ -58,3 +58,20 @@ test("bridgeGaps joins loose ends a hole away, leaves joined and far ends alone"
   assert.deepEqual(b, [3, 0, 5, 0]); // already touches a after its bridge
   assert.deepEqual(c, [5, 0, 5, 2, 5, 9]);
 });
+
+test("photos: closed silhouette and the edge between areas, no lines in texture", () => {
+  // A grainy disc on transparent: left half dark hair, right half skin.
+  const w = 400, data = new Uint8ClampedArray(w * w * 4);
+  for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+    if (Math.hypot(x - 200, y - 200) > 160) continue;
+    const grain = (x * 7919 + y * 104729) % 41 - 20, [r, g, b] = x < 200 ? [70, 45, 30] : [225, 170, 140];
+    data.set([r + grain, g + grain, b + grain, 255], (y * w + x) * 4);
+  }
+  const photo = { width: w, height: w, data }, set = { ...conv, width: 80, sampling: "photo" as const };
+  const paths = traceBackstitch(photo, set, BACKSTITCH_DEFAULTS), points = paths.flatMap(p => p.flatMap((v, i) => i % 2 ? [] : [[v, p[i + 1]]]));
+  const rim = (x: number, y: number) => Math.abs(Math.hypot(x - 40, y - 40) - 32) <= 1.5;
+  assert.ok(points.every(([x, y]) => rim(x, y) || Math.abs(x - 40) <= 1.5), "every hole is on the rim or the middle edge");
+  assert.ok(points.some(([x, y]) => Math.abs(x - 40) <= 1 && Math.abs(y - 40) <= 4), "middle edge traced");
+  const [only] = traceBackstitch(photo, set, { ...BACKSTITCH_DEFAULTS, lines: 1 });
+  assert.ok(only.every((v, i) => i % 2 || rim(v, only[i + 1])) && only[0] === only[only.length - 2] && only[1] === only[only.length - 1], "the closed silhouette comes first");
+});

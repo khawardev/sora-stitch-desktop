@@ -251,8 +251,6 @@ export type TapestryOp =
 // fills the chart edge to edge (no plain background) gets an inner strip in a contrasting colour to hold them instead.
 export const FRAME_STYLES = [
   { id: "solid", label: "Solid", blurb: "Plain band" },
-  { id: "corners", label: "Corner triangles", blurb: "Band with filled corners" },
-  { id: "corner-stripe", label: "Striped corners", blurb: "Filled corners with a light stripe" },
   { id: "stepped", label: "Stepped corners", blurb: "Art deco staircase corners" },
   { id: "double", label: "Double line", blurb: "Band, gap and a fine inner line" },
   { id: "dotted", label: "Dotted", blurb: "Band with a row of dots inside" },
@@ -266,7 +264,6 @@ export const FRAME_STYLES = [
   { id: "speckled", label: "Speckled lace", blurb: "Band of scattered filet blocks and an inner line" },
   { id: "corner-flowers", label: "Corner flowers", blurb: "Thin band with a four-petal flower in each corner" },
   { id: "corner-dots", label: "Corner blocks", blurb: "Thin band with three small blocks in each corner" },
-  { id: "corner-fan", label: "Art deco fans", blurb: "Thin band with quarter-circle fans in the corners" },
   { id: "stepped-line", label: "Open steps", blurb: "Band with a hollow staircase line across each corner" },
   { id: "scallop", label: "Scallops", blurb: "Scalloped outline with rounded corners" },
   { id: "linked", label: "Linked corners", blurb: "Double line with two interlocking squares in each corner" },
@@ -345,8 +342,7 @@ function frame(p: TapestryPattern, style: FrameStyle, f: number, width: number, 
     if (style === "speckled" && r > n && r < n + 4) { if (((a * 7 + (r - n) * 13) ^ (a >> 1)) % 5 < 2) cells[i] = f; continue; }
     if (cells[i] !== b || (bleed && x >= g && y >= g && x < g + W && y < g + H)) continue;
     const dx = Math.min(x - n, w - n - 1 - x), dy = Math.min(y - n, h - n - 1 - y), k = Math.max(1, Math.round(t / 4));
-    if ((style === "corners" || style === "corner-stripe") && dx + dy < t) cells[i] = style === "corner-stripe" && dx + dy === Math.round(t * 0.55) ? b : f;
-    else if (style === "stepped" && Math.floor(dx / k) + Math.floor(dy / k) < 4) cells[i] = f;
+    if (style === "stepped" && Math.floor(dx / k) + Math.floor(dy / k) < 4) cells[i] = f;
     else if (style === "stepped-line") {
       // The outline (l thick) of a three-step staircase; full bleed: a small one that fits the inner strip.
       const l = bleed ? 1 : Math.min(n, Math.max(1, Math.floor(t / 4))), s = bleed ? 1 : Math.round(l * 1.5);
@@ -355,7 +351,6 @@ function frame(p: TapestryPattern, style: FrameStyle, f: number, width: number, 
     }
     else if (style === "linked" && linked(dx + n, dy + n)) cells[i] = f;
     else if (style === "corner-dots") { const q = Math.max(2, Math.round(t / 4)), bx = Math.floor(dx / q), by = Math.floor(dy / q); if ((bx === 1 && (by === 1 || by === 3)) || (bx === 3 && by === 1)) cells[i] = f; }
-    else if (style === "corner-fan") { const d = Math.hypot(dx, dy); if (d < t * 0.63 || Math.abs(d - t * 1.05) < 0.75 || Math.abs(d - t * 1.45) < 0.75) cells[i] = f; }
     else if (style === "corner-flowers") {
       // Petals around a hollow centre on the corner diagonal, with a stem back to the corner.
       const R = bleed ? 1 : Math.max(3, Math.round(t * 0.75)), c = bleed ? 1 : R + 1, // full bleed: a small flower that fits the inner strip
@@ -546,8 +541,9 @@ export function parseTapestry(value: unknown): TapestryPattern {
   const g = v.gauge, base = blankTapestry(width, height);
   const gauge = g && Number(g.stitchesPerInch) > 0 && Number(g.rowsPerInch) > 0 ? { yarn: String(g.yarn ?? ""), hook: String(g.hook ?? ""), stitchesPerInch: Number(g.stitchesPerInch), rowsPerInch: Number(g.rowsPerInch) } : base.gauge;
   const preset = getPreset(v.preset)?.id, f = v.frame, fg = Number(f?.grow);
-  const frame = f && FRAME_STYLES.some(s => s.id === f.style) && Number.isInteger(fg) && fg >= 1 && 2 * fg < width && 2 * fg < height && Array.isArray(f.painted)
-    && f.painted.every(i => Number.isInteger(i) && i >= 0 && i < (width - 2 * fg) * (height - 2 * fg)) ? { style: f.style, grow: fg, painted: [...f.painted] } : undefined;
+  // A border style since removed still comes off or swaps: only its size matters, so it reads as a plain band.
+  const frame = f && Number.isInteger(fg) && fg >= 1 && 2 * fg < width && 2 * fg < height && Array.isArray(f.painted)
+    && f.painted.every(i => Number.isInteger(i) && i >= 0 && i < (width - 2 * fg) * (height - 2 * fg)) ? { style: FRAME_STYLES.some(s => s.id === f.style) ? f.style : "solid" as const, grow: fg, painted: [...f.painted] } : undefined;
   const titleSource = v.titleSource === "upload" || v.titleSource === "manual" || v.titleSource === "generated" ? v.titleSource : undefined;
   return { ...(frame ? { frame } : {}), ...base, title: String(v.title || base.title).slice(0, 120), ...(titleSource ? { titleSource } : {}), cells: [...v.cells], palette, gauge, worked: v.worked === "round" ? "round" : "flat", notes: String(v.notes ?? "").slice(0, 4000), ...(preset ? { preset } : {}) };
 }

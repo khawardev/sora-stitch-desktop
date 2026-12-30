@@ -13,6 +13,7 @@ import { PENDING_PATTERN_KEY, SaveToAccount, readCloudId, writeCloudId } from "@
 import { NativeSelect as Select } from "@/components/ui/native-select";
 import { MockupPanel } from "@/components/mockup-panel";
 import { AiPhotoPanel } from "@/components/ai-photo-panel";
+import { CoverPanel, coverJpeg, type Cover } from "@/components/cover-panel";
 import { TemplateMockupPanel } from "@/components/template-mockups";
 import { ImageDropzone } from "@/components/ui/image-dropzone";
 import { SeoPanel, keywordLibrary, loadSavedKeywords, useWritesSeo } from "@/components/seo-panel";
@@ -35,6 +36,7 @@ import { fontTextMask, TEXT_FONTS } from "@/lib/text-fonts";
 import { DEFAULT_TEXT_TOOL, TextToolPanel } from "./text-tool-panel";
 import { EDITOR_SETTINGS, FRAME_PRESETS, MAX_HEIGHT, MAX_WIDTH, displayDesignInches, fitCanvas, oversizeWarning, type ConversionSettings, type DisplayKind, type Pattern, type PixelBuffer, type Thread } from "@/lib/types";
 import { SEO_KEYWORDS_KEY, pdfTitle, seoFactsFor, seoSubject, seoText, type SeoResult } from "@/lib/seo";
+import { brand } from "@/lib/brand";
 import { useSettingsHistory } from "@/hooks/use-settings-history";
 import { besideSelection, clearRect, copyRect, flipClip, pasteClip, scaleClip, type Clip, type Floating, type Rect } from "@/lib/selection";
 import { fromInches, toInches, measurementNumber, measurementLabel, type MeasurementUnit } from "@/lib/measurement";
@@ -203,6 +205,8 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
   useSettingsHistory(pattern, settings, s => { setSettings(s); setDraftWidth(null); setDraftColors(null); });
   const [source, setSource] = useState<string | null>(null);
   const [sourceName, setSourceName] = useState("");
+  // The seller's own hero photo; belongs to the open pattern, so opening another one drops it.
+  const [cover, setCover] = useState<Cover | null>(null);
   const pixelsRef = useRef<PixelBuffer | null>(null);
   const [ready, setReady] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -349,6 +353,12 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     setCustomDisplay(current => ({ ...current, width: convert(current.width), height: convert(current.height) }));
     setMeasurementUnit(nextUnit);
   }
+  // The unit travels with the pattern, so the PDF is written in it and it is picked again after a reload.
+  const savedUnits = pattern?.pdfSettings?.units;
+  if (savedUnits && savedUnits !== measurementUnit) changeMeasurementUnit(savedUnits);
+  useEffect(() => {
+    if (pattern && !savedUnits && measurementUnit === "cm") updateMeta({ pdfSettings: { ...validatePdfSettings(pattern.pdfSettings), units: "cm" } });
+  }, [pattern, savedUnits, measurementUnit]);
   function applySize() {
     const count = pendingFabric ?? pattern?.fabricCount ?? 14;
     setPendingFabric(null); setSizeState("applying");
@@ -655,7 +665,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       if(id!==operation.current)return;
       await saveArt({id:"editor-source",blob:file,title:next.title,width:next.width,colors:next.palette.length,createdAt:new Date().toISOString()}).catch(()=>{});
       pixelsRef.current = pixels;
-      setSource(src);
+      setSource(src); setCover(null);
       setSourceName(file.name);
       setSettings({...uploadSettings, colors:flossCodes(next).length});
       threadSwaps.current.clear();
@@ -679,7 +689,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     if (source?.startsWith("blob:")) URL.revokeObjectURL(source);
     dispatch({ type: "clear" });
     pixelsRef.current = null; origin.current = null;
-    setSource(null); setSourceName(""); setSettings(EDITOR_SETTINGS);
+    setSource(null); setCover(null); setSourceName(""); setSettings(EDITOR_SETTINGS);
     setSizeInches(DEFAULT_SIZE); setDraftWidth(null); setDraftColors(null);
     setSelection(null); setTool("pan"); setConverting(false); setStage(null); setOutlineChange(""); setError("");
     threadSwaps.current.clear(); storeSwaps(threadSwaps.current);
@@ -697,7 +707,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       const pixels = await loadImage("/example-goose.png");
       if (id !== operation.current) return;
       pixelsRef.current = pixels;
-      setSource("/example-goose.png");
+      setSource("/example-goose.png"); setCover(null);
         void deleteArt("editor-source").catch(()=>{});
       setSourceName("Christmas goose · example");
       setSettings(EDITOR_SETTINGS);
@@ -815,7 +825,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       setTool("pan");
       void deleteArt("editor-source").catch(()=>{});
       pixelsRef.current = null;
-      setSource(null);
+      setSource(null); setCover(null);
       setSourceName("");
       setNotice("Project opened. All stitches and thread colours are restored.");
       setError("");
@@ -914,8 +924,9 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       const listingFolder = `${name}-listing`, ai = aiMockupState();
       let heroNote = "";
       if (kind === "custom") { /* the covers lead a custom listing: no AI hero */ }
+      else if (cover) await add(`${listingFolder}/${listingPhotoName(1, "cover")}.jpg`, await coverJpeg(cover, { ...design, title: exportName }, brand(design.pdfSettings).name));
       else if (ai.photo && !ai.photo.artwork && ai.photo.pattern === design) await add(`${listingFolder}/${listingPhotoName(1, "hero-ai-photo")}.jpg`, ai.photo.blob);
-      else heroNote = " Slot 01 (the AI hero) is missing: make it in the AI photo panel, then export again.";
+      else heroNote = " Slot 01 (the hero) is missing: upload your photo under Hero cover or make one in the AI photo panel, then export again.";
       for (const [index, scene] of order.entries()) {
         setBusy(`Creating photo ${index + first}: ${scene}`);
         await add(`${listingFolder}/${listingPhotoName(index + first, scene)}.jpg`, await mockupJpeg(design, scene, 2000, s => renderMockup(design, scene, s, { photo })));
@@ -1152,7 +1163,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
         if (!response.ok || !data?.name) throw new Error(data?.error || "Naming failed. Please retry.");
         subject = data.name;
       }
-      const title = pdfTitle(subject, pattern.canvas?.width ?? pattern.width, pattern.canvas?.height ?? pattern.height, pattern.pdfSettings?.display);
+      const title = pdfTitle(subject, pattern.canvas?.width ?? pattern.width, pattern.canvas?.height ?? pattern.height, pattern.pdfSettings?.display, pattern.pdfSettings?.units);
       if (!title) throw new Error("Naming failed. Please retry.");
       updateMeta({ title }); setNotice(`Pattern name set to "${title}".`);
     } catch (e) { setError(message(e)); }
@@ -1266,7 +1277,11 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
               <div className="[&>div]:my-1.5 [&>div>span:first-child]:w-[3.6em] [&>div>input]:w-[3.6em] [&>div>input]:min-w-0 [&>div>input]:flex-1">
                 <div className={PRESET_ROW}>
                   <label htmlFor="size-unit">Units</label>
-                  <Select id="size-unit" size="sm" width="auto" value={measurementUnit} onChange={e => changeMeasurementUnit(e.target.value as MeasurementUnit)}>
+                  <Select id="size-unit" size="sm" width="auto" value={measurementUnit} onChange={e => {
+                    const units = e.target.value as MeasurementUnit;
+                    changeMeasurementUnit(units);
+                    if (pattern) updateMeta({ pdfSettings: { ...validatePdfSettings(pattern.pdfSettings), units } });
+                  }}>
                     <option value="in">Inches (in)</option>
                     <option value="cm">Centimetres (cm)</option>
                   </Select>
@@ -1306,7 +1321,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
               {pattern && (() => {
                 // The PDF cover's line, worked out the same way (farthest stitch for hoops), so the editor and PDF agree.
                 const p = trimPattern(pattern), st = patternStats(p), over = p.pdfSettings?.stitchingOver ?? 1;
-                const span = hoopSpan(p), fit = frameFit(st.chartWidth, st.chartHeight, p.fabricCount, over, span, p.pdfSettings?.display);
+                const span = hoopSpan(p), fit = frameFit(st.chartWidth, st.chartHeight, p.fabricCount, over, span, p.pdfSettings?.display, p.pdfSettings?.units);
                 // The warning still uses the farthest stitch: a picked hoop that the corners reach past is flagged.
                 const stockHoop = frameFit(st.chartWidth, st.chartHeight, p.fabricCount, over, span).hoop;
                 const fitsHoop = display?.kind === "hoop" && stockHoop && stockHoop > display.width ? Math.floor(settings.width * (display.width - HOOP_PAD) * p.fabricCount / over / span) : 0;
@@ -1754,7 +1769,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
                 </div>
           </ToolPanel>
           <ToolPanel title="Export">
-            <p className="text-base text-muted-foreground">{customListing ? "Photos included: the 3 covers, mockups, infographics and the custom order guide." : "Photos included: AI hero, mockups, infographics and the instant-download order guide."}</p>
+            <p className="text-base text-muted-foreground">{customListing ? "Photos included: the 3 covers, mockups, infographics and the custom order guide." : "Photos included: your hero cover (Listing tools), mockups, infographics and the instant-download order guide."}</p>
             <Button fullWidth disabled={!exportReady || Boolean(processing)} onClick={exportAll}>
               <Download />
               Download everything
@@ -1781,6 +1796,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
             <Disclosure variant="inline" summary="Listing tools">
               <div className="flex flex-col gap-4 pt-5">
             {withSeo ? <SeoPanel intro="Title, description and 13 tags." seo={seo?.result ?? null} stale={Boolean(seo && seo.signature !== signature)} busy={seoBusy} disabled={!exportReady || Boolean(processing)} filename={`${safeFilename(exportName)}-etsy-seo.txt`} saved={savedKeywords} onSavedChange={setSavedKeywords} onGenerate={() => void generateSeo()} /> : null}
+            {exportPattern && stats?.total ? <CoverPanel pattern={exportPattern} cover={cover} shop={brand(exportPattern.pdfSettings).name} disabled={Boolean(processing)} onCover={setCover} onError={setError} /> : null}
             <AiPhotoPanel pattern={exportPattern && stats?.total ? exportPattern : null} disabled={Boolean(processing)} onError={setError} />
             {exportPattern && stats?.total ? <MockupPanel pattern={exportPattern} source={source} disabled={Boolean(processing)} onError={setError} /> : null}
             {exportPattern && stats?.total ? <TemplateMockupPanel designs={[exportPattern]} disabled={Boolean(processing)} onError={setError} /> : null}

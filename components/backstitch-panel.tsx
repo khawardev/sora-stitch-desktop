@@ -10,10 +10,10 @@ import { ToolPanel } from "@/components/ui/tool-layout";
 
 const CHIP = "grid h-7 min-w-14 place-items-center rounded-sm bg-muted px-1 text-sm font-medium text-primary tabular-nums";
 const SLIDERS: { key: Exclude<keyof BackstitchSettings, "lines" | "halfHoles">; label: string; min: number; max: number; step: number; help: string; unit?: string }[] = [
-  { key: "contrast", label: "Contrast boost", min: 0, max: 100, step: 1, help: "Evens out contrast locally before tracing. Finds lines in flat or washed-out areas, at the cost of some speckle elsewhere." },
-  { key: "sensitivity", label: "Sensitivity", min: 0, max: 100, step: 1, help: "Higher picks up lighter colours as lines." },
+  { key: "contrast", label: "Contrast boost", min: 0, max: 100, step: 1, help: "Evens out contrast locally before tracing. Finds lines in flat or washed-out areas, at the cost of some speckle elsewhere. On photos, higher keeps more lines in busy areas like hair." },
+  { key: "sensitivity", label: "Sensitivity", min: 0, max: 100, step: 1, help: "Higher picks up lighter colours as lines. On photos, higher adds softer edges." },
   { key: "smoothness", label: "Smoothness", min: 0, max: 100, step: 1, help: "Higher straightens wobbly lines into fewer, longer runs." },
-  { key: "minLength", label: "Shortest line", min: 0, max: 10, step: .25, unit: " st", help: "Lines shorter than this (in stitches) are dropped." },
+  { key: "minLength", label: "Shortest line", min: 0, max: 10, step: .25, unit: " st", help: "Lines shorter than this (in stitches) are dropped; twice this on photos." },
 ];
 
 // Backstitch settings. `value` undefined = off. Lines are traced from the artwork by the studio whenever these change.

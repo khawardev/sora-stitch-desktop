@@ -1,5 +1,6 @@
 import type { PixelBuffer } from "./types";
 // Border presets are shared with tapestry (used inside functions only: tapestry imports otsu from here).
+import { sampleSquares, sharpen } from "./filet-sample";
 import { framePanel, FRAME_STYLES, type FrameStyle, type TapestryPattern } from "./tapestry";
 
 // Filet crochet: a grid of squares, each either an open mesh ("space": dc, ch 2) or a filled "block" (3 dc).
@@ -70,13 +71,14 @@ export function otsu(values: ArrayLike<number>): number {
   const hist = new Array(256).fill(0);
   for (let i = 0; i < values.length; i++) hist[Math.max(0, Math.min(255, Math.round(values[i])))]++;
   const total = values.length; let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
-  let sumB = 0, wB = 0, best = 0, t = 128;
+  let sumB = 0, wB = 0, best = 0, from = 128, to = 128;
   for (let i = 0; i < 256; i++) {
     wB += hist[i]; if (!wB) continue; const wF = total - wB; if (!wF) break;
     sumB += i * hist[i]; const mB = sumB / wB, mF = (sum - sumB) / wF, between = wB * wF * (mB - mF) ** 2;
-    if (between > best) { best = between; t = i + 0.5; }
+    // Every value in an empty stretch between dark and light splits equally well: take its middle.
+    if (between > best) { best = between; from = to = i + 0.5; } else if (between === best) to = i + 0.5;
   }
-  return t;
+  return (from + to) / 2;
 }
 // Height in rows that keeps the picture's proportions on this gauge (rows can be taller or shorter than squares are wide).
 export const autoHeight = (width: number, aspect: number, gauge: FiletGauge) => clampSize(width / aspect * gauge.rowsPerInch / gauge.squaresPerInch);
@@ -99,18 +101,12 @@ export function convertToFilet(px: PixelBuffer, o: FiletConvert, base: Omit<File
     for (let y = 0; y < sh; y++) out.set(lum.subarray((y0 + y) * lw + x0, (y0 + y) * lw + x1), (oy + y) * pw + ox);
     lum = out; lw = pw; x0 = 0; y0 = 0; x1 = pw; y1 = ph; sw = pw; sh = ph;
   }
-  // Area average of each square's source pixels.
-  const avg = new Float32Array(width * height);
-  for (let cy = 0; cy < height; cy++) {
-    const ya = y0 + Math.floor(cy * sh / height), yb = Math.max(ya + 1, y0 + Math.floor((cy + 1) * sh / height));
-    for (let cx = 0; cx < width; cx++) {
-      const xa = x0 + Math.floor(cx * sw / width), xb = Math.max(xa + 1, x0 + Math.floor((cx + 1) * sw / width));
-      let s = 0; for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) s += lum[y * lw + x];
-      avg[cy * width + cx] = s / ((yb - ya) * (xb - xa));
-    }
-  }
+  // The part of the picture that becomes the chart, sampled into squares (lib/filet-sample.ts).
+  const part = new Float32Array(sw * sh);
+  for (let y = 0; y < sh; y++) part.set(lum.subarray((y0 + y) * lw + x0, (y0 + y) * lw + x1), y * sw);
+  const avg = sampleSquares({ data: part, width: sw, height: sh }, width, height);
   const threshold = o.threshold ?? otsu(avg);
-  let cells: number[] = Array.from(avg, v => (v < threshold) !== Boolean(o.invert) ? 1 : 0);
+  let cells: number[] = Array.from(sharpen(avg, width, height), v => (v < threshold) !== Boolean(o.invert) ? 1 : 0);
   if (o.cleanup !== false) cells = cleanupCells(cells, width, height);
   // A new chart starts without the old chart's border preset.
   const { frame: _old, ...rest } = base as FiletPattern; void _old;
@@ -390,8 +386,9 @@ export function parseFilet(value: unknown): FiletPattern {
   const g = v.gauge, base = blankFilet(width, height);
   const gauge = g && Number(g.squaresPerInch) > 0 && Number(g.rowsPerInch) > 0 ? { thread: String(g.thread ?? ""), hook: String(g.hook ?? ""), squaresPerInch: Number(g.squaresPerInch), rowsPerInch: Number(g.rowsPerInch) } : base.gauge;
   const f = v.frame, fg = Number(f?.grow);
-  const frame = f && FRAME_STYLES.some(s => s.id === f.style) && Number.isInteger(fg) && fg >= 1 && 2 * fg < width && 2 * fg < height && Array.isArray(f.painted)
-    && f.painted.every(i => Number.isInteger(i) && i >= 0 && i < (width - 2 * fg) * (height - 2 * fg)) ? { frame: { style: f.style, grow: fg, painted: [...f.painted] } } : {};
+  // A border style since removed still comes off or swaps: only its size matters, so it reads as a plain band.
+  const frame = f && Number.isInteger(fg) && fg >= 1 && 2 * fg < width && 2 * fg < height && Array.isArray(f.painted)
+    && f.painted.every(i => Number.isInteger(i) && i >= 0 && i < (width - 2 * fg) * (height - 2 * fg)) ? { frame: { style: FRAME_STYLES.some(s => s.id === f.style) ? f.style : "solid" as const, grow: fg, painted: [...f.painted] } } : {};
   const preset = getFiletPreset(v.preset) ? { preset: v.preset } : {};
   return { ...base, ...frame, ...preset, title: String(v.title || base.title).slice(0, 120), cells: normalizeCells([...v.cells], width), gauge, terms: v.terms === "UK" ? "UK" : "US", colour: /^#[0-9a-f]{6}$/i.test(String(v.colour)) ? String(v.colour) : base.colour, notes: String(v.notes ?? "").slice(0, 4000) };
 }

@@ -27,7 +27,7 @@ export function useCanvasKeys<T extends string>(editor: Editor<T>) {
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.target as HTMLElement).closest("input,textarea,select,[contenteditable=true]")) return;
-      const ed = live.current, k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey, plain = !e.shiftKey && !e.altKey;
+      const ed = live.current, k = e.key?.toLowerCase(), mod = e.metaKey || e.ctrlKey, plain = !e.shiftKey && !e.altKey;
       if (mod && (k === "z" || k === "y")) { e.preventDefault(); if (k === "y" || e.shiftKey) ed.redo(); else ed.undo(); return; }
       if (mod && plain && k === "c" && !window.getSelection()?.toString()) {
         const f = ed.floating, src = f ? { x: f.left, y: f.top, w: f.clip.w, h: f.clip.h } : ed.selection;

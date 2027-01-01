@@ -129,6 +129,8 @@ export type SeoFacts = {
   name: string; width: number; height: number; stitches: number; colors: number;
   // No half stitches in the key.
   fullOnly: boolean;
+  // Left out when unknown, so "no backstitch" is only claimed when it was checked.
+  backstitch?: boolean;
   // Only true when the pre-publish Pattern Keeper text-extraction check passed.
   patternKeeper?: boolean;
   // Only true when the listing photos include AI-generated mockups.
@@ -139,7 +141,7 @@ export type SeoFacts = {
 export function seoFactsFor(p: Pattern, extra: Pick<SeoFacts, "patternKeeper" | "aiMockups"> = {}): SeoFacts {
   const used = new Set(p.cells.filter(c => c >= 0));
   const d = p.pdfSettings?.display;
-  return { name: p.title, width: p.canvas?.width ?? p.width, height: p.canvas?.height ?? p.height, stitches: p.cells.filter(c => c >= 0).length, colors: used.size, fullOnly: ![...used].some(i => p.palette[i]?.half), ...(d ? { display: { ...d, count: p.fabricCount, ...(p.pdfSettings?.units ? { units: p.pdfSettings.units } : {}) } } : {}), ...extra };
+  return { name: p.title, width: p.canvas?.width ?? p.width, height: p.canvas?.height ?? p.height, stitches: p.cells.filter(c => c >= 0).length, colors: used.size, fullOnly: ![...used].some(i => p.palette[i]?.half), backstitch: Boolean(p.backstitch?.paths.length), ...(d ? { display: { ...d, count: p.fabricCount, ...(p.pdfSettings?.units ? { units: p.pdfSettings.units } : {}) } } : {}), ...extra };
 }
 
 // Etsy combines title and tag words, so short titles and tags that only repeat title words lose searches.
@@ -193,24 +195,49 @@ export function fitLine(f: Pick<SeoFacts, "width" | "height" | "display">) {
   const what = d.kind === "hoop" ? `${num(d.width)}${cm || "\""} hoop` : `${num(d.width)}x${num(d.height)}${cm} ${d.kind === "qsnap" ? "Q-Snap" : "frame"}`;
   return `Fits ${sizeArticle(what)} ${what} on ${d.count} ct Aida.`;
 }
-const size = (f: SeoFacts, count: number, pad = 0) => `${(f.width / count + pad * 2).toFixed(2)}" x ${(f.height / count + pad * 2).toFixed(2)}"`;
-export function patternDetails(f: SeoFacts) {
-  const fit = fitLine(f);
-  return [
-    "Pattern details:",
+const COUNTS = [11, 14, 16, 18];
+const size = (f: SeoFacts, count: number) => `${(f.width / count).toFixed(1)}" x ${(f.height / count).toFixed(1)}" (${(f.width / count * 2.54).toFixed(1)} x ${(f.height / count * 2.54).toFixed(1)} cm)`;
+// Fabric to cut: 3" on every side, rounded up to whole inches / cm.
+const cut = (f: SeoFacts, count: number) => {
+  const side = (stitches: number, unit: number) => Math.ceil((stitches / count + 6) * unit);
+  return `${side(f.width, 1)}" x ${side(f.height, 1)}" (${side(f.width, 2.54)} x ${side(f.height, 2.54)} cm)`;
+};
+const stitchType = (f: SeoFacts) => `${f.fullOnly ? "Full cross stitch" : "Full and half cross stitches, as shown in the key"}${f.backstitch ? ", with backstitch outlines" : `${f.fullOnly ? " only" : ""}${f.backstitch === false ? ", no backstitch" : ""}`}`;
+// The fact sections of a single listing, in the order buyers read them. `fabric`: the AI's one sentence on fabric color.
+export function patternDetails(f: SeoFacts, fabric = "") {
+  const fit = fitLine(f), covered = f.stitches >= f.width * f.height;
+  return [[
+    "❤️ PATTERN DETAILS",
     `- Design name: ${f.name}`,
-    `- Design size: ${f.width} stitches wide x ${f.height} stitches high`,
+    `- Design size: ${f.width} x ${f.height} stitches`,
     `- Total stitches: ${f.stitches.toLocaleString("en-US")}`,
     `- DMC colors: ${f.colors}`,
-    `- Stitch type: ${f.fullOnly ? "Full cross stitches only; blank squares remain unstitched." : "Full and half cross stitches, as shown in the key."}`,
-    ...[11, 14, 16, 18].map(c => `- Finished size on ${c} ct Aida: ${size(f, c)}`),
-    `- Finished size on 28 ct over 2: ${size(f, 14)}`,
-    `- Finished size on 32 ct over 2: ${size(f, 16)}`,
-    `- Fabric cut size (14 ct, 3" margin on all sides): ${size(f, 14, 3)}`,
+    `- ${stitchType(f)}`,
+    `- ${covered ? "The whole design is stitched, background included" : "Blank squares stay unstitched, so the fabric shows"}`,
+    ...(f.patternKeeper ? ["- Works in Pattern Keeper"] : []),
+  ], [
+    "📐 FINISHED SIZE",
+    ...COUNTS.map(c => `- ${c}-count Aida: ${size(f, c)}`),
+    "- 28-count over 2 threads is the same size as 14-count, and 32-count over 2 is the same as 16-count",
     ...(fit ? [`- ${fit}`] : []),
-    ...(f.patternKeeper ? ["- Works in Pattern Keeper."] : []),
+  ], [
+    "🪡 FABRIC RECOMMENDATION",
+    ...(covered ? ["Any color of Aida works, because stitches cover the whole design."] : fabric && !/strands/i.test(fabric) ? [fabric] : []),
+    "Use 3 strands on 11-count and 2 strands on 14- to 18-count.",
+    "Fabric to cut, with 3\" (7.5 cm) on every side:",
+    ...COUNTS.map(c => `- ${c}-count: ${cut(f, c)}`),
+  ], [
+    "📄 WHAT YOU WILL RECEIVE",
+    "2 PDF files, to print at home or open on a tablet:",
+    "- Color chart with symbols",
+    "- Black and white chart with symbols",
+    "- DMC color key in both files",
+  ], [
+    "💌 PLEASE NOTE",
+    "- Fabric, thread, hoop and frame are not included.",
+    "- Thread colors may look a little different on your screen.",
     ...(f.aiMockups ? [`- ${AI_MOCKUP_LINE}`] : []),
-  ].join("\n");
+  ]].map(lines => lines.join("\n")).join("\n\n");
 }
 
 // Trend / niche tags, each with the words in the listing that show the design fits it.
@@ -237,25 +264,30 @@ export const AI_DISCLOSURE = "This pattern was adapted and charted by me from an
 const FILLER = /^- (A|This is a) digital (embroidery|cross stitch) pattern for personal use\.?\s*$/gim;
 // Hoop diagonal math ("fits a 12-inch hoop") contradicts the shop's frame table: the code writes the only fit line.
 const HOOP_MATH = /[^.\n]*\b\d+-inch hoop\b[^.\n]*\.? ?/gi;
-// A section runs from its heading line to the next blank line.
-const section = (heading: string) => new RegExp(`(^|\\n)${heading}:?[^\\n]*\\n(?:[^\\n]+\\n?)*`, "i");
+// Splits a description at its headings ("📐 FINISHED SIZE", "Ideal for:"); text before the first heading is the intro.
+const HEADING = /^[^\w\n-]*(pattern details|finished sizes?|fabric recommendation|what you(?: will|'ll)? receive|ideal for|please note)\s*(?::\s*(.*))?$/i;
+function sections(text: string) {
+  const out: Record<string, string> = { intro: "" };
+  let key = "intro";
+  for (const line of text.split("\n")) {
+    const m = line.match(HEADING);
+    if (m) { key = m[1].toLowerCase(); out[key] = m[2] ?? ""; } else out[key] += `\n${line}`;
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.trim()]));
+}
 
 // Applies every rule the code can enforce, whatever the AI wrote.
 export function enforceSeo(seo: SeoResult, f?: SeoFacts): SeoResult {
   const all = `${seo.title}\n${seo.description}`, christmas = CHRISTMAS.test(all), ornament = !!f && christmas && isOrnamentSize(f);
   let title = properFix(seo.title);
   if (ornament && !/\bornament\b/i.test(title)) title = cleanTitle(title.replace(/\bCross Stitch Pattern\b/i, "Ornament Cross Stitch Pattern"));
-  let d = usSpelling(seo.description).replace(FILLER, "").replace(HOOP_MATH, "");
-  if (f) {
-    const block = patternDetails(f);
-    d = section("Pattern details").test(d) ? d.replace(section("Pattern details"), (_m, lead) => `${lead}${block}\n`)
-      : section("Please note").test(d) ? d.replace(section("Please note"), (m, lead) => `${lead}${block}\n\n${m.slice(lead.length)}`) : `${d}\n\n${block}`;
-  }
+  let d = usSpelling(seo.description).replace(FILLER, "").replace(HOOP_MATH, " ");
   d = [DIGITAL_LINE, COPYRIGHT_LINE, REFUND_LINE, HELP_LINE, AI_DISCLOSURE].reduce((t, line) => t.replace(line, ""), properFix(d)).replace(/\n{3,}/g, "\n\n").trim();
-  // Digital notice goes right after the opening paragraph (Etsy indexes the first sentences for search).
-  const paras = d.split("\n\n");
-  paras.splice(1, 0, DIGITAL_LINE);
-  d = [...paras, COPYRIGHT_LINE, REFUND_LINE, HELP_LINE, AI_DISCLOSURE].join("\n\n");
+  const { intro, "ideal for": ideal, "fabric recommendation": fabric } = sections(d);
+  // With facts the code writes every section except the intro, the fabric color sentence and "Ideal for".
+  const rest = f ? [...(ideal ? [`Ideal for:\n${ideal}`] : []), patternDetails(f, fabric?.split("\n")[0])] : [d.slice(intro.length).trim()];
+  // The digital notice comes right after the intro (Etsy indexes the first sentences for search).
+  d = [intro, DIGITAL_LINE, ...rest, COPYRIGHT_LINE, REFUND_LINE, HELP_LINE, AI_DISCLOSURE].filter(Boolean).join("\n\n");
   // Without facts (bundles) the size and color rules cannot be judged, so those tags stay.
   let tags = seo.tags.filter(t => !(f && t === "easy cross stitch" && (f.colors > 20 || !f.fullOnly))
     && !(f && t === "christmas ornament" && !ornament));
@@ -273,7 +305,7 @@ export function seoProblems(seo: SeoResult, f?: SeoFacts) {
   if (fresh < MIN_NEW_TAG_WORDS) p.push(`tags add only ${fresh} words not in the title (need ${MIN_NEW_TAG_WORDS})`);
   const generic = seo.tags.filter(t => GENERIC_TAGS.has(t)).length;
   if (generic > MAX_GENERIC_TAGS) p.push(`${generic} generic tags (max ${MAX_GENERIC_TAGS}): pick design-specific who/where/when/why words`);
-  if (!/cross stitch pattern/i.test(d.split("\n\n")[0])) p.push('opening paragraph does not name the "cross stitch pattern"');
+  if (!/cross stitch/i.test(d.split(DIGITAL_LINE)[0])) p.push('intro does not say "cross stitch"');
   if (!/^Ideal for:/im.test(d)) p.push('"Ideal for:" section missing');
   if (/\b\d+-inch hoop\b/i.test(d)) p.push("hoop diagonal fit text (use the frame table line)");
   if (f && seo.tags.includes("easy cross stitch") && (f.colors > 20 || !f.fullOnly)) p.push('"easy cross stitch" on a pattern with more than 20 colors or not full stitches only');
@@ -283,8 +315,8 @@ export function seoProblems(seo: SeoResult, f?: SeoFacts) {
   if (f && seo.tags.includes("christmas ornament") && !(CHRISTMAS.test(all) && isOrnamentSize(f))) p.push('"christmas ornament" on a design that is not a Christmas ornament size');
   if (f) {
     if (!d.includes(`DMC colors: ${f.colors}`)) p.push("DMC color count missing");
-    if (!/28 ct over 2/.test(d) || !/32 ct over 2/.test(d)) p.push("28/32 ct over 2 sizes missing");
-    if (!/Fabric cut size/.test(d)) p.push("fabric cut size missing");
+    if (!/28-count over 2/.test(d) || !/32-count over 2/.test(d)) p.push("28/32-count over 2 sizes missing");
+    if (!/Fabric to cut/.test(d)) p.push("fabric cut size missing");
     const fit = fitLine(f);
     if (fit && !d.includes(fit)) p.push(`frame fit line missing ("${fit}")`);
     if (CHRISTMAS.test(all) && isOrnamentSize(f) && !/\bornament\b/i.test(seo.title)) p.push('"Ornament" missing from a Christmas ornament-size title');
@@ -307,5 +339,5 @@ export function parseSeoFacts(raw: unknown): SeoFacts | undefined {
   const d = r.display as Record<string, unknown> | undefined, inches = (v: unknown) => typeof v === "number" && v > 0 && v <= 60 ? v : undefined;
   const display = d && typeof d === "object" && (d.kind === "frame" || d.kind === "hoop" || d.kind === "qsnap") && inches(d.width) && inches(d.height) && n(d.count, 60)
     ? { kind: d.kind as "frame" | "hoop" | "qsnap", width: d.width as number, height: d.height as number, count: d.count as number, ...(d.units === "cm" ? { units: "cm" as const } : {}) } : undefined;
-  return { name: r.name.slice(0, 140), width, height, stitches, colors, fullOnly: r.fullOnly === true, patternKeeper: r.patternKeeper === true, aiMockups: r.aiMockups === true, ...(display ? { display } : {}) };
+  return { name: r.name.slice(0, 140), width, height, stitches, colors, fullOnly: r.fullOnly === true, ...(typeof r.backstitch === "boolean" ? { backstitch: r.backstitch } : {}), patternKeeper: r.patternKeeper === true, aiMockups: r.aiMockups === true, ...(display ? { display } : {}) };
 }

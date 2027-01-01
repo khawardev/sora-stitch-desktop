@@ -121,7 +121,7 @@ function SizeSelect({ value, inherit, edited, disabled, label, onChange }: { val
   </>;
 }
 
-// `custom`: the Custom orders page. Same designs and settings, but the only output is a folder of each design's two PDFs.
+// `custom`: the Custom orders page. Same designs and settings, but the only output is a folder of each design's colour PDF.
 export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
   const storeKey: BundleKey = custom ? "cross-stitch-custom-order" : "cross-stitch-bundle";
   const [project, setProject] = useState<BundleProject>(custom ? EMPTY_ORDER : EMPTY), { name, defaults, designs, cover, photos } = project;
@@ -232,8 +232,8 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
     setError("");
     for (const file of files) {
       try {
-        const src = await readFile(file), title = designName(file.name, designs.length + 1);
-        update(p => ({ ...p, designs: [...p.designs, { id: crypto.randomUUID(), src, title: custom && /^Pattern \d+$/.test(title) ? DEFAULT_PATTERN_NAME : title, named: false, settings: p.defaults, status: "queued" }] }));
+        const src = await readFile(file);
+        update(p => ({ ...p, designs: [...p.designs, { id: crypto.randomUUID(), src, title: custom ? "" : designName(file.name, designs.length + 1), named: false, settings: p.defaults, status: "queued" }] }));
       } catch (e) { setError(`${file.name}: ${message(e)}`); }
     }
   }
@@ -248,7 +248,8 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
   // Ctrl/Cmd Z undo, Shift or Y redo. Not while typing in a field, or while the pattern editor (its own undo) is open.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      const k = e.key.toLowerCase();
+      // Browser autofill fires keydown without a key.
+      const k = e.key?.toLowerCase();
       if (editing || !(e.metaKey || e.ctrlKey) || (k !== "z" && k !== "y") || (e.target as HTMLElement).closest("input:not([type=checkbox]),textarea")) return;
       e.preventDefault();
       if (k === "y" || e.shiftKey) redo(); else undo();
@@ -329,27 +330,27 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
     }
     await downloadFolder(files, `${safeFilename(live.current.name || "cross stitch bundle")}-previews`);
   }
-  // Each pattern's colour and black & white PDF, under the given file names.
-  async function renderPdfs(list: Pattern[], names: string[]) {
+  // Each pattern's PDFs, under the given file names.
+  async function renderPdfs(list: Pattern[], names: string[], variants: readonly ("colour" | "bw")[] = ["colour", "bw"]) {
     const { createPatternPdf, pdfFilename } = await import("@/lib/pdf"), pdfs: ZipEntry[][] = [];
     for (const [i, p] of list.entries()) {
-      const pair: ZipEntry[] = [];
-      for (const variant of ["colour", "bw"] as const) {
+      const files: ZipEntry[] = [];
+      for (const variant of variants) {
         await progress(`PDFs for pattern ${i + 1} of ${list.length}: ${variant === "bw" ? "black & white" : "colour"}`);
         const doc = createPatternPdf(p, { ...(p.pdfSettings ?? DEFAULT_PDF_SETTINGS), chartMode: variant }, { title: p.title });
-        pair.push({ name: pdfFilename({ title: names[i] }, variant), data: new Uint8Array(doc.output("arraybuffer")) });
+        files.push({ name: pdfFilename({ title: names[i] }, variant), data: new Uint8Array(doc.output("arraybuffer")) });
       }
-      pdfs.push(pair);
+      pdfs.push(files);
     }
     return pdfs;
   }
   async function downloadPdfs() {
-    const list = finished(), files = (await renderPdfs(list, uniqueSlugs(list.map(p => p.title)))).flat();
+    const list = finished(), files = (await renderPdfs(list, uniqueSlugs(list.map(p => p.title)), ["colour"])).flat();
     // "/" and the like can't be in a folder name; a leading dot would hide it.
     const folder = live.current.name.replace(/[\\/:*?"<>|\x00-\x1f\s]+/g, " ").replace(/^[.\s]+|[.\s]+$/g, "") || "Custom order";
     await progress("Saving PDFs");
     const saved = await downloadFolder(files, folder);
-    setDone(`${files.length} PDFs saved in “${saved}”.`);
+    setDone(`${files.length} ${files.length === 1 ? "PDF" : "PDFs"} saved in “${saved}”.`);
   }
   // The cover and your other photos (or just one of them) at full size, named in Etsy order.
   async function photoFiles(only?: string) {
@@ -472,9 +473,9 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
                 {d.pattern ? <p className="text-sm text-muted-foreground tabular-nums">{custom ? sizeLine(d.pattern) : `${d.pattern.width} × ${d.pattern.height} stitches · ${patternStats(d.pattern).usedColors} colours`}{d.edited ? " · edited" : ""}</p> : null}
                 <div className="flex items-center gap-1">
                   <Button size="sm" variant="outline" className="min-w-0 flex-1" disabled={!d.pattern || pending || busy} onClick={() => setEditing(d.id)}><PencilRuler />Edit pattern</Button>
-                  <Button size="icon-sm" variant="ghost" aria-label={`Download preview of ${d.title}`} title="Download preview image" disabled={!d.pattern || busy} onClick={() => void run(async () => downloadBlob(await (await fetch(previewPng(d.pattern!))).blob(), `${safeFilename(d.title)}-preview.png`))}><Download /></Button>
-                  {d.edited || d.status === "error" ? <Button size="icon-sm" variant="ghost" aria-label={`Rebuild ${d.title}`} title="Rebuild from the artwork with its settings" disabled={busy} onClick={() => rebuild(d)}><Refresh /></Button> : null}
-                  <Button size="icon-sm" variant="destructive-ghost" aria-label={`Remove ${d.title}`} title="Remove" disabled={busy} onClick={() => { if (!d.edited || confirm(`Remove “${d.title}” and your edits to it?`)) update(p => ({ ...p, designs: p.designs.filter(x => x.id !== d.id) })); }}><Trash /></Button>
+                  <Button size="icon-sm" variant="ghost" aria-label={`Download preview of ${d.title || `pattern ${i + 1}`}`} title="Download preview image" disabled={!d.pattern || busy} onClick={() => void run(async () => downloadBlob(await (await fetch(previewPng(d.pattern!))).blob(), `${safeFilename(d.title)}-preview.png`))}><Download /></Button>
+                  {d.edited || d.status === "error" ? <Button size="icon-sm" variant="ghost" aria-label={`Rebuild ${d.title || `pattern ${i + 1}`}`} title="Rebuild from the artwork with its settings" disabled={busy} onClick={() => rebuild(d)}><Refresh /></Button> : null}
+                  <Button size="icon-sm" variant="destructive-ghost" aria-label={`Remove ${d.title || `pattern ${i + 1}`}`} title="Remove" disabled={busy} onClick={() => { if (!d.edited || confirm(`Remove “${d.title || `pattern ${i + 1}`}” and your edits to it?`)) update(p => ({ ...p, designs: p.designs.filter(x => x.id !== d.id) })); }}><Trash /></Button>
                 </div>
               </li>)}
             </ul> : <Hint>Your patterns appear here. Upload {custom ? "your customer's designs" : "at least 2 designs"} on the left.</Hint>}
@@ -486,7 +487,7 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
             <label className="grid gap-1 text-base">Order name<Input value={name} maxLength={100} disabled={busy} placeholder="Custom order" onChange={e => update(p => ({ ...p, name: e.target.value }))} /></label>
             <Button disabled={!complete || !designs.length} onClick={() => void run(downloadPdfs)}>{busy ? <Spinner className="animate-spin" /> : <Download />}Download PDFs</Button>
             {step ? <p className="text-sm font-semibold text-primary" role="status">{step}…</p> : done ? <Hint role="status">{done}</Hint>
-              : <Hint>{!designs.length ? "Add a design first." : pending ? "Waiting for patterns to finish…" : failed ? "Rebuild or remove the designs that failed first." : "One folder with a colour and a black & white PDF of each design. Nothing else."}</Hint>}
+              : <Hint>{!designs.length ? "Add a design first." : pending ? "Waiting for patterns to finish…" : failed ? "Rebuild or remove the designs that failed first." : "One folder with a colour PDF of each design. Nothing else."}</Hint>}
           </ToolPanel> : <><ToolPanel title="Preview & package">
             <Button variant="outline" disabled={!complete || !designs.length} onClick={() => void run(downloadPreviews)}><Download />Download previews</Button>
             <div className="grid gap-2">
@@ -527,7 +528,7 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
         </ToolSidebar>
       </ToolLayout>
     </div>
-    {current?.pattern ? <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-page" role="dialog" aria-modal="true" aria-label={`Edit ${current.title}`}>
+    {current?.pattern ? <div className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-page" role="dialog" aria-modal="true" aria-label={`Edit ${current.title || "pattern"}`}>
       <Studio key={current.id} embed={{
         into: custom ? "order" : "bundle", pattern: { ...current.pattern, title: current.title }, source: current.src, edited: current.edited, draft: current.draft,
         settings: current.editorSettings ?? { ...EDITOR_SETTINGS, width: current.pattern.width, height: current.pattern.height, colors: patternStats(current.pattern).usedColors },

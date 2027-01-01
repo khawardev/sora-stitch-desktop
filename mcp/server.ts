@@ -590,13 +590,17 @@ function progress(extra: Extra) {
   };
 }
 
-// The single pattern page's hero cover: the seller's photo at 3:4 with the shop's heading and INSTANT PDF badge.
-async function patternCover(p: Pattern, photo: string, text: string | undefined, shop: string) {
-  const img = await loadImage(await sharp(await readSource(photo)).rotate().png().toBuffer()) as unknown as CanvasImageSource & { width: number; height: number };
-  return (renderTapestryHero(null, img, 2000, false, shop, typedHeading(text?.trim() ? text : coverHeading(0, p.title, [p])), HERO_TALL, 1, true) as unknown as Canvas).encode("jpeg", 92);
+// The single pattern page's cover photos in listing order: the first at 3:4 with the shop's heading, the others with the
+// INSTANT PDF badge only, in their own shape (3:4 or 1:1).
+async function patternCovers(p: Pattern, photos: string[], text: string | undefined, shop: string) {
+  const heading = typedHeading(text?.trim() ? text : coverHeading(0, p.title, [p]));
+  return Promise.all(photos.map(async (photo, i) => {
+    const img = await loadImage(await sharp(await readSource(photo)).rotate().png().toBuffer()) as unknown as CanvasImageSource & { width: number; height: number };
+    return { name: `${listingPhotoName(i + 1, i ? "photo" : "cover")}.jpg`, data: await (renderTapestryHero(null, img, 2000, i > 0, shop, heading, HERO_TALL, photoRatio(img.width, img.height), i === 0) as unknown as Canvas).encode("jpeg", 92) };
+  }));
 }
 
-async function exportListing(patternFiles: string[], a: { cover?: string; coverText?: string; listingType?: ListingKind | "auto"; templateId?: string; ratios?: string[]; platforms?: string[]; title?: string; aiPhoto?: boolean; delivery: "agent" | "prompts"; artwork?: string; display?: ListingDisplay; scenes?: MockupSceneId[]; video?: boolean; verticalVideo?: boolean; seo?: boolean; keywords?: string[]; pdfSettings?: Partial<PdfSettings> }, step: (m: string) => void) {
+async function exportListing(patternFiles: string[], a: { cover?: string; photos?: string[]; coverText?: string; listingType?: ListingKind | "auto"; templateId?: string; ratios?: string[]; platforms?: string[]; title?: string; aiPhoto?: boolean; delivery: "agent" | "prompts"; artwork?: string; display?: ListingDisplay; scenes?: MockupSceneId[]; video?: boolean; verticalVideo?: boolean; seo?: boolean; keywords?: string[]; pdfSettings?: Partial<PdfSettings> }, step: (m: string) => void) {
   const patterns = await Promise.all(patternFiles.map(loadPattern)), name = safeFilename(a.title || patterns[0].title);
   const dir = path.join(outDir(patternFiles[0]), `${name}-export`), listing = path.join(dir, `${name}-listing`), notes: string[] = [], files: string[] = [];
   const imageTasks: ImageTask[] = [], images: Buffer[] = [];
@@ -613,7 +617,10 @@ async function exportListing(patternFiles: string[], a: { cover?: string; coverT
   const coverPhoto = kind === "custom" && a.artwork ? await readSource(a.artwork) : undefined;
   if (bundle) notes.push("Bundle listing photos: call create_bundle_images (cover, all designs, groups).");
   const ownCover = a.cover && kind === "single" ? a.cover : undefined;
-  if (ownCover) files.push(await save(path.join(listing, `${listingPhotoName(1, "cover")}.jpg`), await patternCover(trimPattern({ ...patterns[0], title: a.title ?? patterns[0].title }), ownCover, a.coverText, shopOf(patterns[0], a.pdfSettings))));
+  // Extra photos follow the cover, so every later image moves down by their number.
+  const extra = ownCover ? a.photos?.length ?? 0 : 0;
+  if (ownCover) for (const f of await patternCovers(trimPattern({ ...patterns[0], title: a.title ?? patterns[0].title }), [ownCover, ...a.photos ?? []], a.coverText, shopOf(patterns[0], a.pdfSettings))) files.push(await save(path.join(listing, f.name), f.data));
+  else if (a.photos?.length && kind === "single") notes.push("The photos were left out: they follow your own cover, so pass cover too.");
   else if (a.cover) notes.push("The cover was left out: it is for single listings. For a bundle, use package_pattern_bundle.");
   for (const [i, p] of patterns.entries()) {
     const folder = bundle ? path.join(listing, `design-${i + 1}-${safeFilename(p.title)}`) : listing;
@@ -627,11 +634,11 @@ async function exportListing(patternFiles: string[], a: { cover?: string; coverT
       for (const [slot, display, label] of [[1, a.display === "auto" ? "scene" : a.display, "hero-ai-photo"], [2, "detail", "detail-ai-photo"]] as const) {
         if (slot === 1 && ownCover) continue;
         step(`AI listing photo ${slot} task`);
-        try { photo(await aiListingPhoto(p, folder, { artwork: a.artwork, display, saveAs: `${listingPhotoName(slot, label)}.jpg` })); } catch (e) { notes.push(`AI photo ${slot} skipped: ${(e as Error).message}`); }
+        try { photo(await aiListingPhoto(p, folder, { artwork: a.artwork, display, saveAs: `${listingPhotoName(slot + extra, label)}.jpg` })); } catch (e) { notes.push(`AI photo ${slot} skipped: ${(e as Error).message}`); }
       }
     }
     step(`Mockups: ${p.title}`);
-    files.push(...await mockups(p, folder, a.scenes ?? LISTING_PHOTO_ORDER[kind], 2000, coverPhoto, kind, ai ? 3 : undefined));
+    files.push(...await mockups(p, folder, a.scenes ?? LISTING_PHOTO_ORDER[kind], 2000, coverPhoto, kind, (ai ? 3 : firstPhotoSlot(kind)) + extra));
     if (a.templateId) {
       step(`Template mockups: ${p.title}`);
       files.push(...(await templateMockups(patternDesign(p), folder, { templateId: a.templateId, ratios: a.ratios, platforms: a.platforms })).outputs.map(o => o.url));
@@ -648,14 +655,14 @@ async function exportListing(patternFiles: string[], a: { cover?: string; coverT
   // shortcut: read from the project's public/ folder (works for the local MCP run from the project); a deploy whose
   // function bundle leaves public/ out just skips it, upgrade to fetching it from the site if that matters.
   const clip = await readFile(path.join(process.cwd(), "public", CROSS_STITCH_MADE_BY_ME)).catch(() => null);
-  if (clip) files.push(await save(path.join(listing, `${listingPhotoName(LISTING_PHOTO_ORDER[kind].length + firstPhotoSlot(kind) + 1, "made-by-me")}.mp4`), clip));
+  if (clip) files.push(await save(path.join(listing, `${listingPhotoName(LISTING_PHOTO_ORDER[kind].length + firstPhotoSlot(kind) + 1 + extra, "made-by-me")}.mp4`), clip));
   else notes.push("made-by-me video skipped: public/videos is not available here.");
   if (a.seo !== false && !writesSeo(shopOf(patterns[0], a.pdfSettings))) notes.push(NO_SEO);
   else if (a.seo !== false) {
     step("Etsy SEO");
     // The zip always carries the SEO: retried, and the export fails rather than zip without it.
     for (let attempt = 1; ; attempt++) {
-      try { files.push((await seo(patterns, dir, { title: a.title, keywords: a.keywords, patternKeeper: checked[0]?.patternKeeper, aiMockups: a.aiPhoto === true && !bundle && kind !== "custom" })).file); break; }
+      try { files.push((await seo(patterns, dir, { title: a.title, keywords: a.keywords, patternKeeper: checked[0]?.patternKeeper, aiMockups: Boolean(ownCover) || a.aiPhoto === true && !bundle && kind !== "custom" })).file); break; }
       catch (e) { if (attempt >= 3) throw new Error(`Etsy SEO could not be written, so no zip was made: ${(e as Error).message}`); }
     }
   }
@@ -1601,7 +1608,7 @@ Fully transparent background: only the design itself is visible, centred, with n
     return patternResult(next, file, { previousFile: a.pattern, textArea: { x: left + 1, y: top + 1, w: clip.w, h: clip.h } });
   });
 
-  tool(server, "create_bundle_patterns", "Turn artworks into patterns with the exact settings and conversion of the app's Pattern bundle and Custom orders pages: one set of settings for all (defaults: the Pattern bundle page's), plus an own size or colour count per design. For a custom order pass that page's defaults, stitch_capabilities.patternBundle.orderDefaults. Also makes a numbered preview PNG of each. To rebuild a design with other settings, call it again with that artwork. Edit any result with the pattern tools (settingsUsed and source go into refine_pattern), then call package_pattern_bundle.", {
+  tool(server, "create_bundle_patterns", "Turn artworks into patterns with the exact settings and conversion of the app's Pattern bundle and Custom orders pages: one set of settings for all (defaults: the Pattern bundle page's), plus an own size or colour count per design. For a custom order pass that page's defaults, stitch_capabilities.patternBundle.orderDefaults. Like that page, name each design \"Cross stitch pattern\" unless the user gives a name (never the file name), and finish with create_pdf once per design with variants [\"colour\"]: a custom order has no black and white PDF. Also makes a numbered preview PNG of each. To rebuild a design with other settings, call it again with that artwork. Edit any result with the pattern tools (settingsUsed and source go into refine_pattern), then call package_pattern_bundle.", {
     designs: z.array(z.object({
       image: z.string().describe("Artwork path, URL or data URL."), name: z.string().trim().min(1).max(60).optional(),
       size: bundleSizeArg.optional(), colors: bundleColors.optional(), widthStitches: z.number().int().min(12).max(MAX_WIDTH).optional().describe("Own width in stitches instead of a size; the height follows the artwork."),
@@ -1770,7 +1777,8 @@ Fully transparent background: only the design itself is visible, centred, with n
 
   const coverTextArg = z.string().max(120).optional().describe('Cover heading, "\\n" for a new line. Default: "PATTERN NAME" and "W X H STITCHES" below it.');
   const exportShape = {
-    cover: z.string().optional().describe("Your own finished photo without text on it (path or URL; single listings): becomes listing image 01, the 3:4 hero cover, instead of the AI hero."), coverText: coverTextArg,
+    cover: z.string().optional().describe("Your own finished photo without text on it (path or URL; single listings): becomes listing image 01, the 3:4 hero cover, instead of the AI hero."),
+    photos: z.array(z.string()).max(10).default([]).describe("Your other listing photos (paths or URLs), in order, after `cover`: images 02, 03… with the INSTANT PDF badge. Tall photos become 3:4, the rest 1:1."), coverText: coverTextArg,
     title: z.string().max(120).optional().describe("Listing name (default: first pattern's title)."),
     listingType: z.enum(["auto", ...LISTING_KINDS] as ["auto", ...ListingKind[]]).default("auto").describe("Decides the listing photos: single (AI hero + detail when aiPhoto, our mockups and infographics, instant-download guide), bundle (one-zip guide; AI photos via create_bundle_images) or custom (covers first, customer photo = artwork, custom guide, no AI hero). auto = bundle for several patterns, else single."),
     delivery: delivery.describe("How the single-design AI photo gets made. " + delivery.description), aiPhoto: z.boolean().default(false).describe("Also make the first two listing photos with AI (imageTasks / prompts, generated by YOU, never by this server): 01 the in-use hero (styled scene; pass display \"ornament\" for Christmas designs) and 02 a close-up detail of the stitches. Our own images then start at 03. Off by default."), artwork: z.string().optional().describe("Original artwork for the AI photo."),
@@ -1781,11 +1789,12 @@ Fully transparent background: only the design itself is visible, centred, with n
     templateId: z.string().optional().describe("Also add mockups from this saved template (list_templates), beside the built-in ones."),
     ratios: templateRatios, platforms: templatePlatforms,
   };
-  tool(server, "create_pattern_cover", "The hero cover of a single cross stitch pattern, like the editor's Hero cover panel: the user's own finished photo (e.g. their AI image, no text on it) as a 3:4 JPEG (2000×2667) with the pattern name and size as heading and the shop's INSTANT PDF badge. Saved as <name>-cover.jpg beside the pattern. export_listing takes the same photo as `cover` and puts it in the listing as image 01. Bundles: package_pattern_bundle.", {
-    pattern: z.string().describe(".stitch.json path or URL"), photo: z.string().describe("Photo path or URL."), coverText: coverTextArg, shop: shopArg,
+  tool(server, "create_pattern_cover", "The hero cover and other listing photos of a single cross stitch pattern, like the editor's Hero & cover photos panel: the user's own finished photo (e.g. their AI image, no text on it) as a 3:4 JPEG (2000×2667) with the pattern name and size as heading and the shop's INSTANT PDF badge, saved as <name>-01-cover.jpg beside the pattern. `photos` become 02, 03… with the badge only (tall ones 3:4, the rest 1:1). export_listing takes the same `cover` and `photos` and puts them first in the listing. Bundles: package_pattern_bundle.", {
+    pattern: z.string().describe(".stitch.json path or URL"), photo: z.string().describe("Cover photo path or URL."), photos: z.array(z.string()).max(10).default([]).describe("Other photos (paths or URLs), in listing order."), coverText: coverTextArg, shop: shopArg,
   }, async a => {
-    const p = trimPattern(await loadPattern(a.pattern)), bytes = await patternCover(p, a.photo, a.coverText, shopOf(p, { shopName: a.shop }));
-    return ok({ cover: await save(path.join(outDir(a.pattern), `${safeFilename(p.title)}-cover.jpg`), bytes) }, [await thumb(bytes)]);
+    const p = trimPattern(await loadPattern(a.pattern)), made = await patternCovers(p, [a.photo, ...a.photos], a.coverText, shopOf(p, { shopName: a.shop }));
+    const [cover, ...photos] = await Promise.all(made.map(f => save(path.join(outDir(a.pattern), `${safeFilename(p.title)}-${f.name}`), f.data)));
+    return ok({ cover, photos }, await Promise.all(made.map(f => thumb(f.data))));
   });
 
   tool(server, "export_listing", "Everything for an Etsy listing in one call, like the editor's 'Download everything': colour + B&W PDFs, all our own mockups and infographics (plus a saved template's mockups when templateId is given), square video, 9:16 scrolling video, SEO text, and one zip. No AI image by default; with aiPhoto=true, a single design's first TWO listing photos (01 in-use hero, 02 stitch close-up) come back per delivery: imageTasks YOU generate and save with save_generated_image, or one prompt file for the user (several designs: create_bundle_images). AI steps that fail are skipped and reported.", {

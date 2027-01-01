@@ -50,7 +50,7 @@ export function ColorCellEditor({ title, src, grid, edited, blackDone, shape, sh
   // Keys the cross stitch editor lacks: a colour by its code (letters with Shift, so they don't hit the tools), brush size, zoom.
   const onKey = (e: KeyboardEvent) => {
     // Undo and redo also work while a dropdown has focus (the shared keys skip every field).
-    const z = e.key.toLowerCase();
+    const z = e.key?.toLowerCase();
     if ((e.metaKey || e.ctrlKey) && (z === "z" || z === "y")) { e.preventDefault(); e.stopPropagation(); if (z === "y" || e.shiftKey) redo(); else undo(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input,textarea,select")) return;
     const k = /^Digit\d$/.test(e.code) && !e.shiftKey ? e.code[5] : /^Key[A-Z]$/.test(e.code) && e.shiftKey ? e.code[3] : "", c = COLORS.findIndex(x => x.code === k);

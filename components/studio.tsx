@@ -13,7 +13,7 @@ import { PENDING_PATTERN_KEY, SaveToAccount, readCloudId, writeCloudId } from "@
 import { NativeSelect as Select } from "@/components/ui/native-select";
 import { MockupPanel } from "@/components/mockup-panel";
 import { AiPhotoPanel } from "@/components/ai-photo-panel";
-import { CoverPanel, coverJpeg, type Cover } from "@/components/cover-panel";
+import { CoverPanel, coverFiles, type Cover } from "@/components/cover-panel";
 import { TemplateMockupPanel } from "@/components/template-mockups";
 import { ImageDropzone } from "@/components/ui/image-dropzone";
 import { SeoPanel, keywordLibrary, loadSavedKeywords, useWritesSeo } from "@/components/seo-panel";
@@ -613,15 +613,15 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     function handleKey(e: KeyboardEvent) {
       const target = e.target as HTMLElement;
       if (target.closest("input,textarea,select,[contenteditable=true]") || busyRef.current) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+      if ((e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === "z") {
         e.preventDefault();
         dispatch({ type: e.shiftKey ? "redo" : "undo" });
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
+      } else if ((e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === "y") {
         e.preventDefault();
         dispatch({ type: "redo" });
-      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "c" && !window.getSelection()?.toString()) {
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key?.toLowerCase() === "c" && !window.getSelection()?.toString()) {
         if (keyActions.current.copy()) e.preventDefault();
-      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "v") {
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key?.toLowerCase() === "v") {
         if (keyActions.current.pasteKey()) e.preventDefault();
       } else if (e.key === "Enter" && keyActions.current.paste()) {
         e.preventDefault();
@@ -876,7 +876,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     // The code writes the details block from these facts. Pattern Keeper is left out here: the editor
     // does not run the pre-publish check, and the line may only appear when that check passed.
     const ai = (await import("@/lib/ai-mockup")).aiMockupState();
-    form.append("facts", JSON.stringify(seoFactsFor({ ...pattern, title: exportName }, { aiMockups: !customListing && !!ai.photo && !ai.photo.artwork && ai.photo.pattern === exportPattern })));
+    form.append("facts", JSON.stringify(seoFactsFor({ ...pattern, title: exportName }, { aiMockups: !customListing && (!!cover || !!ai.photo && !ai.photo.artwork && ai.photo.pattern === exportPattern) })));
     const response = await fetch("/api/seo", { method: "POST", body: form });
     const data = await response.json().catch(() => null);
     if (!response.ok || !data?.title) throw new Error(data?.error || "SEO generation failed. Please retry.");
@@ -906,7 +906,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     listingSeo?.catch(() => {}); // awaited before zipping; avoids an unhandled rejection while other files render
     try {
       const [{ pdfFilename }, { CROSS_STITCH_MADE_BY_ME, firstPhotoSlot, LISTING_PHOTO_ORDER, listingPhotoName, loadMockupTextures, mockupJpeg, renderMockup }, { createPatternVideo }, { aiMockupState }] = await Promise.all([import("@/lib/pdf"), import("@/lib/mockup"), import("@/lib/pattern-video"), import("@/lib/ai-mockup")]);
-      const kind = customListing ? "custom" : "single", order = LISTING_PHOTO_ORDER[kind], first = firstPhotoSlot(kind);
+      const kind = customListing ? "custom" : "single", order = LISTING_PHOTO_ORDER[kind], first = firstPhotoSlot(kind) + (customListing ? 0 : Math.max(0, (cover?.photos.length ?? 0) - 1));
       // The custom covers show the customer's photo (the image the chart came from), when there is one.
       const photo = kind === "custom" && source ? await new Promise<HTMLImageElement | undefined>(done => { const img = new window.Image(); img.onload = () => done(img); img.onerror = () => done(undefined); img.src = source; }) : undefined;
       await loadMockupTextures();
@@ -924,9 +924,9 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       const listingFolder = `${name}-listing`, ai = aiMockupState();
       let heroNote = "";
       if (kind === "custom") { /* the covers lead a custom listing: no AI hero */ }
-      else if (cover) await add(`${listingFolder}/${listingPhotoName(1, "cover")}.jpg`, await coverJpeg(cover, { ...design, title: exportName }, brand(design.pdfSettings).name));
+      else if (cover) files.push(...(await coverFiles(cover, { ...design, title: exportName }, brand(design.pdfSettings).name)).map(f => ({ ...f, name: `${listingFolder}/${f.name}` })));
       else if (ai.photo && !ai.photo.artwork && ai.photo.pattern === design) await add(`${listingFolder}/${listingPhotoName(1, "hero-ai-photo")}.jpg`, ai.photo.blob);
-      else heroNote = " Slot 01 (the hero) is missing: upload your photo under Hero cover or make one in the AI photo panel, then export again.";
+      else heroNote = " Slot 01 (the hero) is missing: upload your photo under Hero & cover photos or make one in the AI photo panel, then export again.";
       for (const [index, scene] of order.entries()) {
         setBusy(`Creating photo ${index + first}: ${scene}`);
         await add(`${listingFolder}/${listingPhotoName(index + first, scene)}.jpg`, await mockupJpeg(design, scene, 2000, s => renderMockup(design, scene, s, { photo })));
@@ -1768,8 +1768,11 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
                   </div>
                 </div>
           </ToolPanel>
+          {exportPattern && stats?.total ? <ToolPanel title="Hero & cover photos">
+            <CoverPanel pattern={exportPattern} cover={cover} shop={brand(exportPattern.pdfSettings).name} disabled={Boolean(processing)} onCover={setCover} onError={setError} />
+          </ToolPanel> : null}
           <ToolPanel title="Export">
-            <p className="text-base text-muted-foreground">{customListing ? "Photos included: the 3 covers, mockups, infographics and the custom order guide." : "Photos included: your hero cover (Listing tools), mockups, infographics and the instant-download order guide."}</p>
+            <p className="text-base text-muted-foreground">{customListing ? "Photos included: the 3 covers, mockups, infographics and the custom order guide." : "Photos included: your hero & cover photos, mockups, infographics and the instant-download order guide."}</p>
             <Button fullWidth disabled={!exportReady || Boolean(processing)} onClick={exportAll}>
               <Download />
               Download everything
@@ -1796,7 +1799,6 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
             <Disclosure variant="inline" summary="Listing tools">
               <div className="flex flex-col gap-4 pt-5">
             {withSeo ? <SeoPanel intro="Title, description and 13 tags." seo={seo?.result ?? null} stale={Boolean(seo && seo.signature !== signature)} busy={seoBusy} disabled={!exportReady || Boolean(processing)} filename={`${safeFilename(exportName)}-etsy-seo.txt`} saved={savedKeywords} onSavedChange={setSavedKeywords} onGenerate={() => void generateSeo()} /> : null}
-            {exportPattern && stats?.total ? <CoverPanel pattern={exportPattern} cover={cover} shop={brand(exportPattern.pdfSettings).name} disabled={Boolean(processing)} onCover={setCover} onError={setError} /> : null}
             <AiPhotoPanel pattern={exportPattern && stats?.total ? exportPattern : null} disabled={Boolean(processing)} onError={setError} />
             {exportPattern && stats?.total ? <MockupPanel pattern={exportPattern} source={source} disabled={Boolean(processing)} onError={setError} /> : null}
             {exportPattern && stats?.total ? <TemplateMockupPanel designs={[exportPattern]} disabled={Boolean(processing)} onError={setError} /> : null}

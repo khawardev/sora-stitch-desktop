@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bundleSize, countCover, coverHeading, customSize, movePhoto, photoRatio, splitDeliverables, typedHeading, uniqueSlugs, withCover, type BundleProject } from "../lib/bundle-pattern";
+import { ORDER_DEFAULTS, bundleSize, countCover, coverHeading, customSize, movePhoto, photoRatio, splitDeliverables, typedHeading, uniqueSlugs, withCover, type BundleProject } from "../lib/bundle-pattern";
 import { zipFiles } from "../lib/zip";
 import type { Pattern } from "../lib/types";
 
@@ -66,4 +66,8 @@ test("same names never share a file name, and typed sizes read back", () => {
   const size = bundleSize(customSize(7.5, 5));
   assert.deepEqual([size.width, size.height, size.display], [7.5, 5, undefined]);
   assert.equal(bundleSize("8x10").width, 8);
+});
+test("a custom order starts on a 5x7 frame with 24 colours", () => {
+  assert.equal(bundleSize(ORDER_DEFAULTS.size).label, "Fits a 5×7 in frame");
+  assert.equal(ORDER_DEFAULTS.colors, 24);
 });

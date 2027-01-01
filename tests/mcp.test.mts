@@ -458,7 +458,7 @@ test("create_pattern_cover makes the 3:4 cover and export_listing puts it first"
   const file = (await call("create_pattern", { image: "public/example-goose.png", title: "Cover Goose", widthStitches: 30 })).file, photo = "public/example-goose.png";
   const { cover } = await call("create_pattern_cover", { pattern: file, photo });
   const { width, height } = await (await import("sharp")).default(cover).metadata();
-  assert.deepEqual([path.basename(cover), width, height], ["cover-goose-cover.jpg", 2000, 2667]);
+  assert.deepEqual([path.basename(cover), width, height], ["cover-goose-01-cover.jpg", 2000, 2667]);
   const usual = await readFile(cover), typed = await call("create_pattern_cover", { pattern: file, photo, coverText: "Other words" });
   assert.ok(!usual.equals(await readFile(typed.cover)), "the typed heading changes the cover");
   const plain = { patterns: [file], delivery: "agent", video: false, seo: false, scenes: ["frame-photo"] };
@@ -466,6 +466,14 @@ test("create_pattern_cover makes the 3:4 cover and export_listing puts it first"
   const first = out.files.find((f: string) => path.basename(f) === "01-cover.jpg");
   assert.ok(first && usual.equals(await readFile(first)), "the same cover is listing image 01");
   assert.deepEqual(out.imageTasks.map((t: { saveAs: string }) => path.basename(t.saveAs)), ["02-detail-ai-photo.jpg"], "no second hero");
+  const more = await call("create_pattern_cover", { pattern: file, photo, photos: [cover, photo] });
+  const sizes = await Promise.all(more.photos.map(async (f: string) => { const m = await (await import("sharp")).default(f).metadata(); return [path.basename(f), m.width, m.height]; }));
+  assert.deepEqual(sizes, [["cover-goose-02-photo.jpg", 2000, 2667], ["cover-goose-03-photo.jpg", 2000, 2000]], "tall photos stay 3:4, the rest are 1:1");
+  const three = await call("export_listing", { ...plain, scenes: undefined, cover: photo, photos: [cover, photo] });
+  const slots = three.files.map((f: string) => path.basename(f)).filter((f: string) => /^\d\d-.*jpg$/.test(f)).sort();
+  assert.deepEqual(slots.slice(0, 3), ["01-cover.jpg", "02-photo.jpg", "03-photo.jpg"]);
+  assert.deepEqual(slots.map((f: string) => Number(f.slice(0, 2))), slots.map((_: string, i: number) => i + 1), "mockups follow the photos, one image per slot");
+  assert.ok((await call("export_listing", { ...plain, photos: [photo] })).notes.some((n: string) => /pass cover too/.test(n)));
   const two = await call("export_listing", { ...plain, patterns: [file, file], cover: photo });
   assert.ok(!two.files.some((f: string) => f.endsWith("01-cover.jpg")) && two.notes.some((n: string) => /package_pattern_bundle/.test(n)));
 });

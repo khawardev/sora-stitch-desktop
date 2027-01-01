@@ -10,7 +10,7 @@ import type { ZipEntry } from "./zip";
 export type BundleSettings = { size: string; colors: number; width?: number } & Pick<ConversionSettings, "sampling" | "colorDistance" | "dithering" | "blends" | "blendStrands">;
 // What a new bundle and a new custom order start from, on the pages and in the MCP.
 export const BUNDLE_DEFAULTS = { size: "hoop-5x5", colors: 16, sampling: "artwork" } satisfies BundleSettings;
-export const ORDER_DEFAULTS = { size: "10x14", colors: 32 } satisfies BundleSettings;
+export const ORDER_DEFAULTS = { size: "frame-5x7", colors: 24 } satisfies BundleSettings;
 // `named`: the title was typed by the user or written by AI. Packaging names every other design (its title is a file name).
 export type BundleDesign = {
   id: string; src: string; title: string; named: boolean; settings: BundleSettings; status: "queued" | "done" | "error";

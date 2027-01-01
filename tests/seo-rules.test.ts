@@ -54,7 +54,7 @@ const santaFacts: SeoFacts = { name: "Santa Cradling a Sleepy Kitten", width: 84
 test("the old listings fail the check", () => {
   const b = seoProblems(bigfoot, bigfootFacts).join("\n"), s = seoProblems(santa, santaFacts).join("\n");
   assert.match(b, /banned tag "hoop art"/); assert.match(b, /Fits an 8x10 frame on 14 ct Aida/); assert.match(b, /lowercase "christmas"/); assert.match(b, /hoop diagonal/);
-  assert.match(s, /easy cross stitch/); assert.match(s, /28\/32 ct over 2/); assert.match(s, /lowercase "santa"/);
+  assert.match(s, /easy cross stitch/); assert.match(s, /28\/32-count over 2/); assert.match(s, /lowercase "santa"/);
 });
 
 test("Christmas Bigfoot (100x125): 8x10 frame line, no hoop art, passes after enforcement", () => {
@@ -65,12 +65,15 @@ test("Christmas Bigfoot (100x125): 8x10 frame line, no hoop art, passes after en
   assert.ok(out.tags.includes("easy cross stitch"), "11 colors, full stitches: easy stays");
   assert.ok(out.tags.includes("cryptid cross stitch") || out.tags.includes("funny cross stitch"));
   assert.ok(!/ornament/i.test(out.title), "125 stitches high is not ornament size");
-  for (const line of ["- DMC colors: 11", "- Finished size on 28 ct over 2: 7.14\" x 8.93\"", "- Finished size on 32 ct over 2: 6.25\" x 7.81\"", "- Fabric cut size (14 ct, 3\" margin on all sides): 13.14\" x 14.93\"", "- Works in Pattern Keeper."]) assert.ok(out.description.includes(line), line);
+  for (const line of ["- DMC colors: 11", "- 14-count Aida: 7.1\" x 8.9\" (18.1 x 22.7 cm)", "- 28-count over 2 threads is the same size as 14-count", "- 14-count: 14\" x 15\" (34 x 38 cm)", "- Works in Pattern Keeper", "- Blank squares stay unstitched"]) assert.ok(out.description.includes(line), line);
   assert.ok(!out.description.includes("A digital embroidery pattern for personal use"));
   assert.ok(out.description.endsWith(`${COPYRIGHT_LINE}\n\n${REFUND_LINE}\n\n${HELP_LINE}\n\n${AI_DISCLOSURE}`));
-  assert.equal(out.description.split("\n\n")[1], DIGITAL_LINE, "digital notice right after the opening paragraph");
+  assert.equal(out.description.split("\n\n")[2], DIGITAL_LINE, "digital notice right after the intro");
+  assert.ok(!/What you receive:|This is not a kit/.test(out.description), "AI-written fact sections are replaced by the shop's");
+  assert.ok(out.description.includes("forest mood. It is a Christmas"), "removing hoop math keeps the space between sentences");
   const again = enforceSeo(out, bigfootFacts).description;
   for (const line of [AI_DISCLOSURE, DIGITAL_LINE, COPYRIGHT_LINE, REFUND_LINE, HELP_LINE]) assert.equal(again.split(line).length, 2, `not duplicated: ${line}`);
+  assert.equal(again, out.description, "running it twice changes nothing");
   assert.ok(out.tags.length <= 13 && out.tags.every(t => t.length <= 20) && new Set(out.tags).size === out.tags.length);
 });
 
@@ -125,10 +128,23 @@ test("fit line uses the frame picked in the editor", () => {
 
 test("facts come from the pattern and are validated at the route", () => {
   const p: Pattern = { version: 1, title: "X", width: 4, height: 2, cells: [0, 1, -1, 0, -1, -1, -1, 1], palette: [{ code: "310", name: "Black", hex: "#000000", rgb: [0, 0, 0] }, { code: "321", name: "Red", hex: "#c00", rgb: [200, 0, 0], half: true }], fabricCount: 14, strands: 2, notes: "", testStitched: false };
-  assert.deepEqual(seoFactsFor(p), { name: "X", width: 4, height: 2, stitches: 4, colors: 2, fullOnly: false });
+  assert.deepEqual(seoFactsFor(p), { name: "X", width: 4, height: 2, stitches: 4, colors: 2, fullOnly: false, backstitch: false });
   assert.equal(parseSeoFacts({ name: "X", width: -1, height: 2, stitches: 1, colors: 1 }), undefined);
   assert.equal(parseSeoFacts("nope"), undefined);
   assert.equal(parseSeoFacts({ name: "X", width: 4, height: 2, stitches: 4, colors: 2, patternKeeper: "yes" })?.patternKeeper, false);
+});
+
+test("fact sections: fabric sentence kept, backstitch and coverage only claimed from the facts", () => {
+  const f: SeoFacts = { name: "Koi", width: 130, height: 130, stitches: 16900, colors: 9, fullOnly: true };
+  const koi: SeoResult = { ...bigfoot, description: "Two koi circle each other.\n\nA calm cross stitch piece.\n\nFabric recommendation:\nWhite or sage suit it.\nUse 6 strands.\n\nIdeal for:\n\n- A koi keeper" };
+  const full = enforceSeo(koi, { ...f, backstitch: false }).description;
+  for (const s of ["no backstitch", "background included", "Any color of Aida works", "- 11-count Aida: 11.8\" x 11.8\" (30.0 x 30.0 cm)", "Ideal for:\n- A koi keeper"]) assert.ok(full.includes(s), s);
+  const open = enforceSeo(koi, { ...f, stitches: 9000 }).description;
+  assert.ok(open.includes("White or sage suit it.") && !/6 strands|backstitch|Any color/.test(open));
+  assert.match(enforceSeo(koi, { ...f, backstitch: true }).description, /- Full cross stitch, with backstitch outlines\n/);
+  assert.equal(parseSeoFacts({ ...f, backstitch: true })?.backstitch, true);
+  const set = enforceSeo({ ...koi, description: `${koi.description}\n\nPattern details:\n- Koi: 130 x 130` }).description;
+  assert.ok(set.includes("Pattern details:\n- Koi: 130 x 130"), "without facts the AI's own details stay");
 });
 
 test("pdf title: short subject plus the frame/hoop size", () => {

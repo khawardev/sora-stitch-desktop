@@ -6,11 +6,13 @@ import type { Pattern } from "../lib/types";
 
 const thread = (code: string) => ({ code, name: code, hex: "#000000", rgb: [0, 0, 0] });
 const pattern = (title: string, width: number, codes: string[]): Pattern => ({ version: 1, title, width, height: 2, cells: Array.from({ length: width * 2 }, (_, i) => i ? i % codes.length : -1), palette: codes.map(thread), fabricCount: 14, strands: 2, notes: "", testStitched: false });
-const parts = bundleParts({ theme: "Floral Birds Cross Stitch", style: "Botanical", collection: "Botanical Bird Collection", opening: "Bring garden colour home with these cross stitch patterns.", uses: "Stitch one.", motifs: "The collection includes a robin and a wren.", fabric: "White fabric suits them.", closingTitle: "A little garden", closing: "Frame one." });
+const parts = bundleParts({ theme: "Floral Birds Cross Stitch", style: "Botanical", highlights: "Robin, Wren, Hummingbird", gift: "Bird Lover Gift", collection: "Botanical Bird Collection", opening: "Bring garden colour home with these cross stitch patterns.", uses: "Stitch one.", motifs: "The collection includes a robin and a wren.", fabric: "White fabric suits them.", closingTitle: "A little garden", closing: "Frame one." });
 
 test("bundle title follows the shop's bundle formula and always fits Etsy", () => {
-  assert.equal(bundleTitle(parts, 12), "Floral Birds Cross Stitch Patterns PDF Bundle, Botanical Set of 12 & Individual Motifs, Digital Download");
+  assert.equal(bundleTitle(parts, 12), "Floral Birds Cross Stitch Pattern Bundle, Set of 12 Botanical Charts, Robin, Wren, Hummingbird, Bird Lover Gift, PDF Download");
   assert.ok(bundleTitle({ ...parts, theme: "word ".repeat(30), style: "x".repeat(60) }, 25).length <= 140);
+  const long = bundleTitle({ ...parts, highlights: "Robin, ".repeat(30) }, 12);
+  assert.ok(long.length <= 140 && long.endsWith("Robin, Bird Lover Gift, PDF Download"), "motifs are dropped before the gift and format");
 });
 test("bundle description takes its numbers from the patterns", () => {
   const facts = parseBundleFacts(JSON.parse(JSON.stringify(bundleFactsFor([pattern("Robin", 28, ["310", "321"]), pattern("Wren", 28, ["310", "BLANC"])]))), 2)!;

@@ -126,7 +126,7 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
   function preview(x:number,y:number,w:number,h:number,faded=false){
     const cell=Math.min(w/p.width,h/p.height),ox=x+(w-p.width*cell)/2,oy=y+(h-p.height*cell)/2;
     if(typeof document!=="undefined"){
-      const tileSize=Math.max(16,Math.min(64,Math.round(cell*8)));
+      const tileSize=Math.max(16,Math.min(64,Math.round(cell*12)));
       const paletteRgb=p.palette.map(t=>{
         let rgb=ink(t.rgb);
         if(faded)rgb=rgb.map(v=>Math.round(v*.38+255*.62)) as [number,number,number];
@@ -219,10 +219,10 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
   // Same two-decimal sizes as the editor (25 x 16.64), trailing zeros dropped: 10.5" x 14".
   const inch=(v:number)=>`${+v.toFixed(2)}"`;
   const metric=units==="cm",cm=(v:number)=>measurementNumber(v,"cm");
-  const tableWidth=bodyWidth*(fable||metric?1:.8),tableLeft=left+(bodyWidth-tableWidth)/2,widths=(metric?[.14,.18,.18,.25,.25]:[.28,.34,.38]).map(w=>tableWidth*w);
+  const tableWidth=bodyWidth*(fable||metric?1:.8),tableLeft=left+(bodyWidth-tableWidth)/2,widths=(metric?[.14,.18,.25,.18,.25]:[.28,.34,.38]).map(w=>tableWidth*w);
   let y=tableTop+6,xx=tableLeft;
   bar(tableLeft,tableTop+1,tableWidth,8.6);
-  (metric?["Fabric Count","Finished Size","Finished (cm)","Recommended Fabric","Fabric (cm)"]:["Fabric Count","Finished Size","Recommended Fabric"]).forEach((v,i)=>{text(v,fable?xx+2:xx+widths[i]/2,y,9,fable?"left":"center",true,"Manrope",BAR_INK);xx+=widths[i];});
+  (metric?["Fabric Count","Finished Size","Recommended Fabric","Finished (cm)","Fabric (cm)"]:["Fabric Count","Finished Size","Recommended Fabric"]).forEach((v,i)=>{text(v,fable?xx+2:xx+widths[i]/2,y,9,fable?"left":"center",true,"Manrope",BAR_INK);xx+=widths[i];});
   y+=8;
   // The row for the project's own fabric count (and over) is bold. Each row states the "over" its sizes are computed with.
   for(const [row,[count,rowOver]] of rowsForSize.entries()){
@@ -230,7 +230,9 @@ export function createPatternPdf(input:Pattern|Pattern[],override?:PdfSettings,{
     rowBand(tableLeft,y-4.4,tableWidth,7,own?GOLD:row%2?STRIPE:WHITE);
     const finished=fabricDimensions(chartWidth,chartHeight,count,rowOver,0),cut=fabricDimensions(chartWidth,chartHeight,count,rowOver,settings.marginInches);
     xx=tableLeft;
-    const sizes=([[finished.inchesWidth,finished.inchesHeight],[cut.cutWidth,cut.cutHeight]]).flatMap(([w,h])=>[`${inch(w)} x ${inch(h)}`,...(metric?[`${cm(w)} x ${cm(h)} cm`]:[])]);
+    const dims=[[finished.inchesWidth,finished.inchesHeight],[cut.cutWidth,cut.cutHeight]];
+    // Inch columns first, then the cm columns together.
+    const sizes=[...dims.map(([w,h])=>`${inch(w)} x ${inch(h)}`),...(metric?dims.map(([w,h])=>`${cm(w)} x ${cm(h)} cm`):[])];
     [sizeRowLabel(count,rowOver),...sizes].forEach((v,i)=>{
       text(v,fable?xx+2:xx+widths[i]/2,y+(fable?.2:0),8.5,fable?"left":"center",count===p.fabricCount&&rowOver===over);
       xx+=widths[i];

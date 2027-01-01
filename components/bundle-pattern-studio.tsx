@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PencilRuler } from "@/components/ui/icons";
 import { Close as X, Download, NavBundles, Redo, Refresh, Spinner, Trash, Undo } from "@/components/ui/icons";
+import { AutoImages, autoCoverFile, autoSquareFiles } from "@/components/cover-panel";
 import { StitchedThumb, designName, patternId, stitchedPreview } from "@/components/kdp-studio";
 import { keywordLibrary, loadSavedKeywords } from "@/components/seo-panel";
 import { Studio } from "@/components/studio";
@@ -352,10 +353,12 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
     const saved = await downloadFolder(files, folder);
     setDone(`${files.length} ${files.length === 1 ? "PDF" : "PDFs"} saved in “${saved}”.`);
   }
-  // The cover and your other photos (or just one of them) at full size, named in Etsy order.
+  // The cover and your other photos (or just one of them) at full size, named in Etsy order. Without a photo the cover is
+  // drawn from the designs.
   async function photoFiles(only?: string) {
     const { listingPhotoName } = await import("@/lib/mockup"), files: ZipEntry[] = [];
     const mine = [...(live.current.cover ? [{ id: "cover", src: live.current.cover, isCover: true }] : []), ...live.current.photos.map(p => ({ ...p, isCover: false }))];
+    if (!live.current.cover) { await progress("Cover"); files.push(await autoCoverFile(finished(), live.current.name, shop)); }
     for (const [i, photo] of mine.entries()) {
       if (only && photo.id !== only) continue;
       await progress(`Your photo ${i + 1} of ${mine.length}`);
@@ -388,18 +391,21 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
     const slug = safeFilename(brief.title), listing = `${slug}-listing`, files: ZipEntry[] = [];
     const zips = splitDeliverables(await renderPdfs(list, list.map((p, i) => numbered(p.title, i))));
     for (const [i, entries] of zips.entries()) files.push({ name: `${slug}-order-download/${slug}-part-${i + 1}-of-${zips.length}.zip`, data: await bytesOf(zipFiles(entries)) });
-    // Listing images in Etsy order: the cover, your other photos, then the infographics of one pattern picked at random.
+    // Listing images in Etsy order: the cover, your other photos, the 1:1 images of every pattern, then the infographics of one pattern picked at random.
     const mine = await photoFiles();
     files.push(...mine.map(f => ({ ...f, name: `${listing}/${f.name}` })));
-    const sample = randomOf(list), first = live.current.photos.length + 2;
+    await progress("1:1 images");
+    const squares = await autoSquareFiles(list, live.current.name, shop, live.current.photos.length + 2);
+    files.push(...squares.map(f => ({ ...f, name: `${listing}/${f.name}` })));
+    const sample = randomOf(list), first = live.current.photos.length + 2 + squares.length;
     for (const [i, scene] of LISTING_PHOTO_ORDER.bundle.entries()) {
       await progress(`Infographic ${i + 1} of ${LISTING_PHOTO_ORDER.bundle.length}`);
       files.push({ name: `${listing}/${listingPhotoName(first + i, scene)}.jpg`, data: await bytesOf(await mockupJpeg(sample, scene, 2000, s => renderMockup(sample, scene, s, { bundle: true }))) });
     }
-    // The 1:1 video last, numbered after the images. The rest is still worth having without it.
+    // The stitch video last, numbered after the images. The rest is still worth having without it.
     let videoProblem = "";
     try {
-      const { createBundleVideo } = await import("@/lib/pattern-video"), { blob, extension } = await createBundleVideo(list, sample, m => void progress(m.replace(/…$/, "")));
+      const { createStitchVideo } = await import("@/lib/stitch-video"), { blob, extension } = await createStitchVideo(list, brief.title, m => void progress(m.replace(/…$/, "")));
       files.push({ name: `${listing}/${listingPhotoName(first + LISTING_PHOTO_ORDER.bundle.length, "video")}.${extension}`, data: await bytesOf(blob) });
     } catch (e) { videoProblem = message(e); }
     if (seo) await progress("Writing Etsy SEO");
@@ -409,9 +415,8 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
     await downloadFolder(files, `${slug}`);
     const largest = Math.max(...files.filter(f => f.name.endsWith(".zip")).map(f => f.data.length));
     setDone([
-      `Package ready: ${list.length * 2} PDFs in ${zips.length} zips (largest ${(largest / 1e6).toFixed(1)} MB) in ${slug}-order-download, and ${mine.length + LISTING_PHOTO_ORDER.bundle.length} images${videoProblem ? "" : " and the 1:1 video"} in ${listing}. Infographics show “${sample.title}”.`,
+      `Package ready: ${list.length * 2} PDFs in ${zips.length} zips (largest ${(largest / 1e6).toFixed(1)} MB) in ${slug}-order-download, and ${mine.length + squares.length + LISTING_PHOTO_ORDER.bundle.length} images${videoProblem ? "" : " and the stitch video"} in ${listing}. Infographics show “${sample.title}”.`,
       zips.length > ETSY_MAX_FILES ? `Etsy takes ${ETSY_MAX_FILES} files per listing, so ${zips.length} zips won't fit: use fewer or smaller designs.` : "",
-      live.current.cover ? "" : "No photos uploaded, so the cover (image 01) is missing.",
       videoProblem ? `The video was left out: ${videoProblem}` : "",
       problem ? `Etsy SEO was left out: ${problem}` : "",
     ].filter(Boolean).join(" "));
@@ -497,7 +502,7 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
             <label className="grid gap-1 text-base">Bundle name<Input value={name} maxLength={140} disabled={busy} placeholder="Automatic when you package" onChange={e => update(p => ({ ...p, name: e.target.value, autoNameFor: undefined }))} /></label>
             <Button disabled={!complete || designs.length < 2} onClick={() => void run(packageAll)}>{busy ? <Spinner className="animate-spin" /> : <NavBundles />}Package bundle</Button>
             {step ? <p className="text-sm font-semibold text-primary" role="status">{step}…</p> : done ? <Hint role="status">{done}</Hint>
-              : <Hint>{designs.length < 2 ? "Add at least 2 designs." : pending ? "Waiting for patterns to finish…" : failed ? "Rebuild or remove the designs that failed first." : `Names the bundle and patterns, makes a colour and a black & white PDF of each, splits them into zips under 20 MB, and adds your photos, infographics${writesSeo(shop) ? ", a 1:1 video and Etsy SEO" : " and a 1:1 video"}.`}</Hint>}
+              : <Hint>{designs.length < 2 ? "Add at least 2 designs." : pending ? "Waiting for patterns to finish…" : failed ? "Rebuild or remove the designs that failed first." : `Names the bundle and patterns, makes a colour and a black & white PDF of each, splits them into zips under 20 MB, and adds your photos, infographics${writesSeo(shop) ? ", a stitch video and Etsy SEO" : " and a stitch video"}.`}</Hint>}
           </ToolPanel>
           {cover ? <ToolDisclosure open title="Hero photo previews">
             <label className="grid gap-1 text-base">Text on cover<Textarea className="uppercase" value={coverWords} maxLength={120} disabled={busy} onChange={e => update(p => ({ ...p, coverText: e.target.value }))}
@@ -524,7 +529,10 @@ export function BundlePatternStudio({ custom = false }: { custom?: boolean }) {
               </li>)}
             </ul>
             <Button variant="outline" disabled={busy} onClick={() => void run(downloadPhotos)}>{busy ? <Spinner className="animate-spin" /> : <Download />}Download cover images</Button>
-          </ToolDisclosure> : null}</>}
+          </ToolDisclosure> : null}
+          {designs.length && complete ? <ToolPanel title="Cover & 1:1 images">
+            <AutoImages designs={designs.flatMap(d => d.pattern ?? [])} title={name} shop={shop} photos={cover ? photos.length + 1 : 0} disabled={busy} onError={setError} />
+          </ToolPanel> : null}</>}
         </ToolSidebar>
       </ToolLayout>
     </div>

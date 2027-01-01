@@ -1,5 +1,5 @@
 import {backstitchBounds,strokeBackstitch} from "./backstitch";
-import {chartHex,chartRgb,createTintedStitchCanvas,getStitchStyle} from "./stitch-texture";
+import {chartHex,chartRgb,createTintedStitchCanvas,getStitchStyle,PHOTO_STITCH_MAX} from "./stitch-texture";
 import type {Pattern} from "./types";
 import {symbolText} from "./pdf-symbols";
 export type ViewMode="stitches"|"blocks"|"symbols";
@@ -13,7 +13,7 @@ export const CANVAS_SURFACES:Record<CanvasBackground,Surface>={
   black:{paper:"#151715",ink:"#eef1ea",minor:"rgba(255,255,255,.14)",major:"rgba(255,255,255,.34)",hole:"#2a2d2a",focus:"#ffd166"},
 };
 const tileCache=new Map<string,HTMLCanvasElement>();
-function tile(rgb:number[],resolution:number,half=false){const style=getStitchStyle(),key=`${rgb.join(",")}:${resolution}:${half}:${style}`;let result=tileCache.get(key);if(!result){result=createTintedStitchCanvas(rgb, resolution, half, true, style);if(tileCache.size>256)tileCache.clear();tileCache.set(key,result);}return result;}
+function tile(rgb:number[],resolution:number,half=false){const style=getStitchStyle();if(style==="solid")resolution=Math.max(resolution,PHOTO_STITCH_MAX+1);const key=`${rgb.join(",")}:${resolution}:${half}:${style}`;let result=tileCache.get(key);if(!result){result=createTintedStitchCanvas(rgb, resolution, half, true, style);if(tileCache.size>256)tileCache.clear();tileCache.set(key,result);}return result;}
 // Largest canvas backing scale up to the screen's density that keeps every stitch cell on whole device pixels,
 // so stitch edges and grid lines stay sharp instead of being resampled by the browser.
 export function crispPixelRatio(cell:number,width:number,height:number,devicePixelRatio:number,pixelBudget:number){

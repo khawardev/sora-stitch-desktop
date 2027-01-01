@@ -1,11 +1,13 @@
 "use client";
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Close as X, Download } from "@/components/ui/icons";
+import { patternId } from "@/components/kdp-studio";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/tool-layout";
 import { ImageDropzone } from "@/components/ui/image-dropzone";
 import { Textarea } from "@/components/ui/textarea";
 import { coverHeading, photoRatio, typedHeading } from "@/lib/bundle-pattern";
+import { renderAutoCover, renderAutoSquares } from "@/lib/auto-cover";
 import { loadCanvasFonts } from "@/lib/canvas-fonts";
 import { downloadBlob, downloadFolder, readFile } from "@/lib/image";
 import { listingPhotoName } from "@/lib/mockup";
@@ -27,6 +29,51 @@ async function coverJpeg(cover: Cover, i: number, pattern: Pattern, shop: string
   const canvas = await draw(cover.photos[i].img, i === 0, words(cover, pattern), shop, 2000);
   const blob = await new Promise<Blob>((ok, fail) => canvas.toBlob(b => b ? ok(b) : fail(new Error("Could not make the cover.")), "image/jpeg", 0.92));
   return { name: `${listingPhotoName(i + 1, i ? "photo" : "cover")}.jpg`, blob };
+}
+// Images drawn from the patterns themselves (lib/auto-cover.ts): the cover when there is no photo, and the 1:1 images.
+const jpegFile = async (canvas: HTMLCanvasElement, name: string) => {
+  const blob = await new Promise<Blob>((ok, fail) => canvas.toBlob(b => b ? ok(b) : fail(new Error("Could not make the listing images.")), "image/jpeg", 0.92));
+  return { name: `${name}.jpg`, data: new Uint8Array(await blob.arrayBuffer()) };
+};
+export async function autoCoverFile(designs: Pattern[], title: string, shop: string) {
+  await loadCanvasFonts();
+  return jpegFile(renderAutoCover(designs, { title, shop }), listingPhotoName(1, "cover"));
+}
+// Numbered from `slot`, their place in the listing.
+export async function autoSquareFiles(designs: Pattern[], title: string, shop: string, slot: number) {
+  await loadCanvasFonts();
+  return Promise.all(renderAutoSquares(designs, { title, shop }).map((s, i) => jpegFile(s.canvas, listingPhotoName(slot + i, s.name))));
+}
+// `photos`: how many photos were uploaded; the first of them is the cover.
+export function AutoImages({ designs, title, shop, photos, disabled, onError }: { designs: Pattern[]; title: string; shop: string; photos: number; disabled: boolean; onError: (message: string) => void }) {
+  const [previews, setPreviews] = useState<string[]>([]), [saving, setSaving] = useState(false), latest = useRef(designs), withCover = !photos;
+  // `designs` is a new list on every render; the patterns in it only change when they are edited.
+  const key = designs.map(patternId).join();
+  useEffect(() => { latest.current = designs; });
+  useEffect(() => {
+    let on = true;
+    // Waits for a pause in editing or typing the name.
+    const timer = setTimeout(() => void loadCanvasFonts().then(() => {
+      if (on) setPreviews([...(withCover ? [renderAutoCover(latest.current, { title, shop }, 500)] : []), ...renderAutoSquares(latest.current, { title, shop }, 500).map(s => s.canvas)].map(c => c.toDataURL("image/jpeg", 0.85)));
+    }).catch(() => { if (on) onError("The automatic images could not be drawn."); }), 400);
+    return () => { on = false; clearTimeout(timer); };
+    // onError is a new function on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, title, shop, withCover]);
+  async function save() {
+    setSaving(true);
+    try { await downloadFolder([...(withCover ? [await autoCoverFile(designs, title, shop)] : []), ...await autoSquareFiles(designs, title, shop, Math.max(1, photos) + 1)], `${safeFilename(title || "cross stitch bundle")}-automatic-images`); }
+    catch (e) { onError(e instanceof Error ? e.message : "Could not make the listing images."); } finally { setSaving(false); }
+  }
+  return <div className="grid gap-2">
+    <span className="text-base font-medium">Automatic images</span>
+    {previews.length ? <div className="grid grid-cols-2 items-start gap-2">
+      {/* eslint-disable-next-line @next/next/no-img-element -- canvas data URLs, not optimisable assets */}
+      {previews.map((src, i) => <img key={i} src={src} alt={withCover && !i ? "Automatic cover preview" : "Automatic 1:1 image preview"} className={`w-full rounded-control border border-border ${withCover && !i ? "col-span-2" : ""}`} />)}
+    </div> : <div className="aspect-[3/4] animate-pulse rounded-control bg-muted" />}
+    <Button variant="outline" fullWidth disabled={disabled || saving} onClick={() => void save()}><Download />{saving ? "Preparing…" : "Download automatic images"}</Button>
+    <Hint>{withCover ? "The cover is image 01; upload a photo to use that instead. The 1:1 images come next, before the infographics." : "These follow your photos, before the infographics."}</Hint>
+  </div>;
 }
 export async function coverFiles(cover: Cover, pattern: Pattern, shop: string) {
   const files: { name: string; data: Uint8Array }[] = [];
@@ -92,6 +139,7 @@ export function CoverPanel({ pattern, cover, shop, disabled, onCover, onError }:
         </ul>
         <Button variant="outline" fullWidth disabled={off} onClick={() => void save(async () => downloadFolder(await coverFiles(cover, pattern, shop), `${safeFilename(pattern.title)}-cover-images`))}><Download />{saving ? "Preparing…" : "Download cover images"}</Button>
       </> : null}
+      <AutoImages designs={[pattern]} title={pattern.title} shop={shop} photos={cover?.photos.length ?? 0} disabled={disabled} onError={onError} />
     </div>
   );
 }

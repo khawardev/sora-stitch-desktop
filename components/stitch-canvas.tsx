@@ -67,7 +67,7 @@ const snapZoom = (z: number) => {
 export function StitchCanvas({ disabled = false, pattern, mode, grid, background, tool, color, brush = 1, fitKey, onCommit, onPick, selection = null, onSelect, floating = null, onFloatingChange, onFlip, onResize, onPasteFloating, onRecolorSelection, safeAreas = [], onProtectSelection, onStitchType }: Props) {
   // The colours inside the selection, most used first, and the one being replaced.
   // Redraws when the stitch style (gaps / solid) is switched anywhere.
-  const stitchStyle = useSyncExternalStore(subscribeStitchStyle, getStitchStyle, () => "gaps" as const);
+  const stitchStyle = useSyncExternalStore(subscribeStitchStyle, getStitchStyle, () => "solid" as const);
   const [rendered, setRendered] = useState<{ pattern: Pattern; mode: ViewMode; grid: boolean; background: CanvasBackground } | null>(null);
   const rendering = !rendered || rendered.pattern !== pattern || rendered.mode !== mode || rendered.grid !== grid || rendered.background !== background;
   const [recolor, setRecolor] = useState<number | null>(null);

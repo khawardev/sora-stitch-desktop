@@ -41,11 +41,13 @@ export const chartHex = (t: { rgb: number[]; half?: boolean; hex: string }) => t
 // One stitch in thread colour `rgb`, `size` px square. `dense` (the default): stitches pulled tight and packed, as in
 // a finished piece stitched with 3 strands; the photo's fabric gaps are filled with the thread in soft shadow, where
 // neighbouring stitches meet, leaving only thin slits of fabric between them. `half`: keep only the bottom-left to top-right leg (a half stitch).
-// Stitch style, remembered per browser: "gaps" (thin fabric slits between stitches), "solid" (packed, no fabric
-// showing) or "classic" (the original rendered stitch, with fabric holes at every corner). Every stitched preview reads it: editor, PDF, video, KDP and mockups.
+// Stitch style, remembered per browser: "solid" (the default: packed close-up stitches, no fabric showing), "gaps"
+// (thin fabric slits between stitches) or "classic" (the original rendered stitch, with fabric holes at every corner).
+// Every stitched preview reads it: editor, PDF, video, KDP and mockups.
 export type StitchStyle = "gaps" | "solid" | "classic";
 export const STITCH_STYLES: { id: StitchStyle; label: string }[] = [{ id: "gaps", label: "Gaps" }, { id: "solid", label: "Solid" }, { id: "classic", label: "Classic" }];
-const STYLE_KEY = "little-stitch-style-v1", styleListeners = new Set<() => void>();
+// v2: earlier saved choices (from when gaps was the default) reset to solid once.
+const STYLE_KEY = "little-stitch-style-v2", styleListeners = new Set<() => void>();
 let chosenStyle: StitchStyle | null = null;
 // Servers (the MCP) set the style per request through a source of their own instead of browser storage.
 let styleSource: (() => StitchStyle | undefined) | null = null;
@@ -54,7 +56,7 @@ export function getStitchStyle(): StitchStyle {
   const sourced = styleSource?.();
   if (sourced) return sourced;
   if (chosenStyle) return chosenStyle;
-  try { const v = typeof localStorage !== "undefined" ? localStorage.getItem(STYLE_KEY) : null; return v === "solid" || v === "classic" ? v : "gaps"; } catch { return "gaps"; }
+  try { const v = typeof localStorage !== "undefined" ? localStorage.getItem(STYLE_KEY) : null; return v === "gaps" || v === "classic" ? v : "solid"; } catch { return "solid"; }
 }
 export function setStitchStyle(next: StitchStyle) {
   chosenStyle = next;
@@ -143,7 +145,10 @@ export function renderPatternStitchCanvas(
   p: Pattern,
   paletteRgb: [number, number, number][],
   tileSize: number,
-  transparent = false
+  transparent = false,
+  style = getStitchStyle(),
+  // The close-up photographed stitch at any size, scaled down when the stitches are small.
+  closeUp = style === "solid"
 ): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   const raster=previewRasterSize(p.width,p.height,tileSize);
@@ -158,7 +163,7 @@ export function renderPatternStitchCanvas(
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
-  const tiles = paletteRgb.map((rgb, i) => createTintedStitchCanvas(rgb, Math.max(1,Math.ceil(tileSize)), p.palette[i]?.half));
+  const tiles = paletteRgb.map((rgb, i) => createTintedStitchCanvas(rgb, Math.max(closeUp ? PHOTO_STITCH_MAX + 1 : 1,Math.ceil(tileSize)), p.palette[i]?.half, true, style));
   for (let i = 0; i < p.cells.length; i++) {
     const c = p.cells[i];
     if (c < 0 || c >= tiles.length) continue;
@@ -171,7 +176,7 @@ export function renderPatternStitchCanvas(
 
   // Holes show only where the fabric does: a corner touching any stitch is covered by thread.
   // Classic and gap stitches leave the corner holes open: holes drawn over every corner, stitched or not.
-  const classic = getStitchStyle() !== "solid", stitched = (x: number, y: number) => x >= 0 && y >= 0 && x < p.width && y < p.height && p.cells[y * p.width + x] >= 0;
+  const classic = style !== "solid", stitched = (x: number, y: number) => x >= 0 && y >= 0 && x < p.width && y < p.height && p.cells[y * p.width + x] >= 0;
   const pr = Math.max(1, tileSize * 0.065);
   const pDot = Math.max(0.6, tileSize * 0.038);
   for (let y = 0; y <= p.height; y++) {

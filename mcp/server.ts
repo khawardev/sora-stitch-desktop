@@ -38,7 +38,9 @@ import { bundleGrid, LISTING_DISPLAYS, type ListingDisplay } from "../lib/ai-moc
 import { renderPatternStitchCanvas, setStitchStyleSource, STITCH_STYLES, type StitchStyle } from "../lib/stitch-texture.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { designSize, embroideryCutout, embroideryDetails, embroideryImage, embroideryVideo, parseJef } from "../lib/embroidery-file.ts";
-import { bundlePreview, bundleTile, drawVerticalVideoFrame, drawVideoFrame, SQUARE_PAGE_W, VERTICAL_SLOT, VERTICAL_VIDEO_MS } from "../lib/pattern-video.ts";
+import { renderAutoCover, renderAutoSquares, squareCount } from "../lib/auto-cover.ts";
+import { stitchVideo } from "../lib/stitch-video.ts";
+import { drawVerticalVideoFrame, drawVideoFrame, SQUARE_PAGE_W, VERTICAL_SLOT, VERTICAL_VIDEO_MS } from "../lib/pattern-video.ts";
 import { VIDEO_DURATION_MS, bundleHoldMs, videoPages } from "../lib/video-plan.ts";
 import { DEFAULT_SEO_KEYWORDS, mergeKeywords, pdfTitle, seoFactsFor, seoText, type SeoResult } from "../lib/seo.ts";
 import { unzipFiles, zipChunks, zipFiles, type ZipEntry } from "../lib/zip.ts";
@@ -517,7 +519,13 @@ async function ffmpegPath() {
   await chmod(bin, 0o755);
   return bin;
 }
-// The square or 9:16 preview video, both with the smooth page scroll: same frames as the browser export
+// The listing video: the designs stitched thread by thread, the same frames as the browser export (lib/stitch-video).
+async function stitchClip(designs: Pattern[], file: string, title: string, shop: string) {
+  const v = stitchVideo(designs, { title, shop }), ctx = v.canvas.getContext("2d")!;
+  return encodeVideo(file, v.width, v.height, Math.round(v.durationMs / 1000 * 30), i => { v.frame(i * 1000 / 30); return Buffer.from(ctx.getImageData(0, 0, v.width, v.height).data.buffer); });
+}
+const stitchClipFile = (p: Pattern, dir: string) => path.join(dir, `${safeFilename(p.title)}-stitch-video.mp4`);
+// The PDF scroll videos. Only 9:16 is used now; the square one is kept as a backup for the stitch video. Both with the smooth page scroll: same frames as the browser export
 // (lib/pattern-video), recorded with ffmpeg.
 async function video(p: Pattern, dir: string, vertical = false) {
   const design = trimPattern(p);
@@ -590,11 +598,16 @@ function progress(extra: Extra) {
   };
 }
 
+// Listing image 01 when there is no cover photo: drawn from the patterns themselves, as both pattern pages do.
+const autoCover = async (designs: Pattern[], title: string, shop: string) => ({ name: `${listingPhotoName(1, "cover")}.jpg`, data: await (renderAutoCover(designs, { title, shop }) as unknown as Canvas).encode("jpeg", 92) });
+// The 1:1 images of the patterns that follow the cover and photos, numbered from `slot`.
+const autoSquares = (designs: Pattern[], title: string, shop: string, slot: number) => Promise.all(renderAutoSquares(designs, { title, shop }).map(async (s, i) => ({ name: `${listingPhotoName(slot + i, s.name)}.jpg`, data: await (s.canvas as unknown as Canvas).encode("jpeg", 92) })));
 // The single pattern page's cover photos in listing order: the first at 3:4 with the shop's heading, the others with the
 // INSTANT PDF badge only, in their own shape (3:4 or 1:1).
-async function patternCovers(p: Pattern, photos: string[], text: string | undefined, shop: string) {
+async function patternCovers(p: Pattern, photos: (string | undefined)[], text: string | undefined, shop: string) {
   const heading = typedHeading(text?.trim() ? text : coverHeading(0, p.title, [p]));
   return Promise.all(photos.map(async (photo, i) => {
+    if (!photo) return autoCover([p], p.title, shop);
     const img = await loadImage(await sharp(await readSource(photo)).rotate().png().toBuffer()) as unknown as CanvasImageSource & { width: number; height: number };
     return { name: `${listingPhotoName(i + 1, i ? "photo" : "cover")}.jpg`, data: await (renderTapestryHero(null, img, 2000, i > 0, shop, heading, HERO_TALL, photoRatio(img.width, img.height), i === 0) as unknown as Canvas).encode("jpeg", 92) };
   }));
@@ -622,6 +635,14 @@ async function exportListing(patternFiles: string[], a: { cover?: string; photos
   if (ownCover) for (const f of await patternCovers(trimPattern({ ...patterns[0], title: a.title ?? patterns[0].title }), [ownCover, ...a.photos ?? []], a.coverText, shopOf(patterns[0], a.pdfSettings))) files.push(await save(path.join(listing, f.name), f.data));
   else if (a.photos?.length && kind === "single") notes.push("The photos were left out: they follow your own cover, so pass cover too.");
   else if (a.cover) notes.push("The cover was left out: it is for single listings. For a bundle, use package_pattern_bundle.");
+  // An AI hero (aiPhoto) takes image 01 itself, and custom listings lead with their own covers.
+  if (!ownCover && kind !== "custom" && (bundle || a.aiPhoto !== true)) {
+    const f = await autoCover(patterns, a.title ?? patterns[0].title, shopOf(patterns[0], a.pdfSettings));
+    files.push(await save(path.join(listing, f.name), f.data));
+  }
+  // The 1:1 images come before the mockups. A bundle's mockups sit in a folder per design, so only a single's move down.
+  const square = (a.aiPhoto === true && !bundle && kind !== "custom" ? 3 : 2) + extra, squares = kind === "custom" || bundle ? 0 : squareCount(1);
+  if (kind !== "custom") for (const f of await autoSquares(patterns, a.title ?? patterns[0].title, shopOf(patterns[0], a.pdfSettings), square)) files.push(await save(path.join(listing, f.name), f.data));
   for (const [i, p] of patterns.entries()) {
     const folder = bundle ? path.join(listing, `design-${i + 1}-${safeFilename(p.title)}`) : listing;
     // The first two listing photos are AI photos the agent makes itself: 01 the in-use hero (a styled scene unless a
@@ -638,14 +659,14 @@ async function exportListing(patternFiles: string[], a: { cover?: string; photos
       }
     }
     step(`Mockups: ${p.title}`);
-    files.push(...await mockups(p, folder, a.scenes ?? LISTING_PHOTO_ORDER[kind], 2000, coverPhoto, kind, (ai ? 3 : firstPhotoSlot(kind)) + extra));
+    files.push(...await mockups(p, folder, a.scenes ?? LISTING_PHOTO_ORDER[kind], 2000, coverPhoto, kind, (ai ? 3 : firstPhotoSlot(kind)) + extra + squares));
     if (a.templateId) {
       step(`Template mockups: ${p.title}`);
       files.push(...(await templateMockups(patternDesign(p), folder, { templateId: a.templateId, ratios: a.ratios, platforms: a.platforms })).outputs.map(o => o.url));
     }
     if (a.video !== false) {
       step(`Video: ${p.title}`);
-      try { files.push(await video(p, folder)); } catch (e) { notes.push(`video skipped: ${(e as Error).message}`); }
+      try { files.push(await stitchClip([p], stitchClipFile(p, folder), p.title, shopOf(p, a.pdfSettings))); } catch (e) { notes.push(`video skipped: ${(e as Error).message}`); }
     }
     if (a.verticalVideo) {
       step(`9:16 video: ${p.title}`);
@@ -655,7 +676,7 @@ async function exportListing(patternFiles: string[], a: { cover?: string; photos
   // shortcut: read from the project's public/ folder (works for the local MCP run from the project); a deploy whose
   // function bundle leaves public/ out just skips it, upgrade to fetching it from the site if that matters.
   const clip = await readFile(path.join(process.cwd(), "public", CROSS_STITCH_MADE_BY_ME)).catch(() => null);
-  if (clip) files.push(await save(path.join(listing, `${listingPhotoName(LISTING_PHOTO_ORDER[kind].length + firstPhotoSlot(kind) + 1 + extra, "made-by-me")}.mp4`), clip));
+  if (clip) files.push(await save(path.join(listing, `${listingPhotoName(LISTING_PHOTO_ORDER[kind].length + firstPhotoSlot(kind) + 1 + extra + squares, "made-by-me")}.mp4`), clip));
   else notes.push("made-by-me video skipped: public/videos is not available here.");
   if (a.seo !== false && !writesSeo(shopOf(patterns[0], a.pdfSettings))) notes.push(NO_SEO);
   else if (a.seo !== false) {
@@ -747,13 +768,13 @@ async function sweep(published: Iterable<string>) {
   }));
 }
 // Stitch look in every stitched image (previews, PDFs, mockups, video): per call, so concurrent hosted requests never
-// mix styles. Default "gaps" like the editor, or STITCH_STYLE in the environment.
+// mix styles. Default "solid" like the editor, or STITCH_STYLE in the environment.
 const STITCH_STYLE_IDS = STITCH_STYLES.map(st => st.id) as [StitchStyle, ...StitchStyle[]];
-const DEFAULT_STITCH_STYLE: StitchStyle = STITCH_STYLE_IDS.includes(process.env.STITCH_STYLE as StitchStyle) ? process.env.STITCH_STYLE as StitchStyle : "gaps";
+const DEFAULT_STITCH_STYLE: StitchStyle = STITCH_STYLE_IDS.includes(process.env.STITCH_STYLE as StitchStyle) ? process.env.STITCH_STYLE as StitchStyle : "solid";
 const stitchStyleStore = new AsyncLocalStorage<StitchStyle>();
 setStitchStyleSource(() => stitchStyleStore.getStore());
 const STYLED_TOOLS = new Set(["create_pattern", "pattern_info", "refine_pattern", "adjust_pattern_canvas", "preview_pattern", "edit_pattern", "view_pattern", "paint_pattern", "resize_pattern", "set_stitch_type", "add_backstitch", "set_border", "add_text", "create_bundle_patterns", "compare_to_source", "edit_pdf", "create_pdf", "create_mockups", "create_ai_photo", "create_template_mockups", "create_mockup_batch", "create_video", "create_vertical_video", "generate_listing_copy", "create_bundle_images", "generate_bundle_seo", "package_bundle", "package_pattern_bundle", "export_listing"]);
-const stitchStyleArg = z.enum(STITCH_STYLE_IDS).optional().describe(`Stitch look in stitched images: "gaps" (default: thin fabric slits and open corner holes), "solid" (packed, no fabric showing) or "classic" (the original rendered stitch).`);
+const stitchStyleArg = z.enum(STITCH_STYLE_IDS).optional().describe(`Stitch look in stitched images: "solid" (default: packed close-up stitches, no fabric showing), "gaps" (thin fabric slits and open corner holes) or "classic" (the original rendered stitch). The automatic cover, 1:1 images, cross stitch infographics and the stitch video are always solid, close-up.`);
 const shopArg = z.string().trim().max(60).optional().describe("Shop whose name, link and look to use, like the app's shop menu: \"SoraStitch\" or \"Fable & Row\" (default: the account's branding, else SoraStitch).");
 // A call's own `shop` is the active shop for everything that call makes.
 const inShop = <T>(shop: unknown, fn: () => T) => typeof shop === "string" && shop.trim() ? runAs({ id: "local", plan: "pro", local: true, ...currentActor(), brand: brand({ shopName: shop }) }, fn) : fn();
@@ -972,7 +993,7 @@ Fully transparent background: only the design itself is visible, centred, with n
     ...conversionShape,
     pdfSettings: pdfShape,
     output: z.string().optional().describe("Where to write the .stitch.json (default: output folder/<title>/)."),
-    deliver: z.array(z.enum(["colourPdf", "bwPdf", "squareVideo", "verticalVideo"])).max(4).optional().describe("Also make these right after converting, beside the pattern: colour PDF, black & white PDF, square 1080×1080 video, 9:16 1080×1920 scrolling video (Reels/TikTok). Example: [\"colourPdf\", \"bwPdf\", \"verticalVideo\"]."),
+    deliver: z.array(z.enum(["colourPdf", "bwPdf", "stitchVideo", "verticalVideo"])).max(4).optional().describe("Also make these right after converting, beside the pattern: colour PDF, black & white PDF, 1080×1080 stitch video (the design stitched colour by colour), 9:16 1080×1920 scrolling video (Reels/TikTok). Example: [\"colourPdf\", \"bwPdf\", \"verticalVideo\"]."),
   }, async ({ deliver = [], ...a }, extra) => {
     const step = progress(extra);
     step("Converting");
@@ -983,10 +1004,10 @@ Fully transparent background: only the design itself is visible, centred, with n
     const delivered: Record<string, string> = {}, dir = path.dirname(file), failed: string[] = [];
     const variants = (["colour", "bw"] as const).filter(v => deliver.includes(v === "colour" ? "colourPdf" : "bwPdf"));
     if (variants.length) { step("PDFs"); (await pdfs([pattern], dir, { variants, pdfSettings: a.pdfSettings })).forEach((pdf, i) => { delivered[`${variants[i]}Pdf`] = pdf; }); }
-    for (const [kind, vertical] of [["squareVideo", false], ["verticalVideo", true]] as const) {
+    for (const [kind, vertical] of [["stitchVideo", false], ["verticalVideo", true]] as const) {
       if (!deliver.includes(kind)) continue;
-      step(vertical ? "Rendering 9:16 video" : "Rendering video");
-      try { delivered[kind] = await video(pattern, dir, vertical); } catch (e) { failed.push(`${kind}: ${(e as Error).message}`); }
+      step(vertical ? "Rendering 9:16 video" : "Rendering stitch video");
+      try { delivered[kind] = vertical ? await video(pattern, dir, true) : await stitchClip([pattern], stitchClipFile(pattern, dir), pattern.title, shopOf(pattern, a.pdfSettings)); } catch (e) { failed.push(`${kind}: ${(e as Error).message}`); }
     }
     return ok({ file, preview, source, sourceTransparency, lettering: text, note, settingsUsed: settings, ...(deliver.length ? { delivered, ...(failed.length ? { deliveryFailed: failed } : {}) } : {}), ...info(pattern) }, [await thumb(await readFile(preview))]);
   });
@@ -1415,9 +1436,16 @@ Fully transparent background: only the design itself is visible, centred, with n
     return ok({ deleted: await deleteStored(keys) });
   });
 
-  tool(server, "create_video", "Square 1080×1080 MP4 preview video (finished design, then the PDF pages zoomed in and scrolled smoothly like a reader, 6 s) for listings and social. For Reels/TikTok/Shorts use create_vertical_video. Needs ffmpeg.", {
-    pattern: z.string(),
-  }, async (a, extra) => { progress(extra)("Rendering video"); return ok({ file: await video(await loadPattern(a.pattern), outDir(a.pattern)) }); });
+  tool(server, "create_video", "The listing's stitch video, like the editor's Download stitch video: 1080×1080 MP4 with the finished design, then the design stitched colour by colour with each DMC thread and a live stitch count, then the total (9 s), in the shop's infographic look, always solid stitches. Several patterns make one bundle video: all designs, up to three of them stitched, then the total (9.5 s). For Reels/TikTok/Shorts use create_vertical_video. Needs ffmpeg.", {
+    pattern: z.string().optional().describe("One pattern."), patterns: z.array(z.string()).min(1).max(25).optional().describe("A bundle's patterns, instead of pattern."),
+    title: z.string().trim().max(140).optional().describe("Heading. Default: the pattern's title; give the bundle's name for several."), shop: shopArg,
+  }, async (a, extra) => {
+    const files = a.patterns ?? (a.pattern ? [a.pattern] : []);
+    if (!files.length) throw new Error("Give a pattern.");
+    progress(extra)("Rendering stitch video");
+    const list = await Promise.all(files.map(loadPattern)), title = a.title || (list.length > 1 ? "Cross stitch patterns" : list[0].title);
+    return ok({ file: await stitchClip(list, stitchClipFile({ ...list[0], title }, outDir(files[0])), title, shopOf(list[0], { shopName: a.shop })) });
+  });
 
   tool(server, "create_vertical_video", "9:16 1080×1920 MP4 video (12 s) for Reels, TikTok, Shorts and Pinterest: the finished design with a slow zoom, then the colour PDF pages scrolling smoothly up one by one, with page labels and progress dots, text kept out of the apps' top/bottom zones. Needs ffmpeg.", {
     pattern: z.string(),
@@ -1639,13 +1667,13 @@ Fully transparent background: only the design itself is visible, centred, with n
     return ok({ patterns: made }, previews);
   });
 
-  tool(server, "package_pattern_bundle", "Package a cross stitch bundle for Etsy exactly like the app's Pattern bundle page: buyer zips (colour and black & white PDF per design, split into 2 or more zips that each stay under Etsy's 20 MB), your finished photos in Etsy order (the cover gets the shop's heading and INSTANT PDF badge) followed by 5 infographics and the 1:1 video (every design, then one PDF scrolling past; needs ffmpeg), and the Etsy SEO text, all in one folder without subfolders. Deliver that folder as it is. Use package_bundle instead for one zip with everything in it.", {
+  tool(server, "package_pattern_bundle", "Package a cross stitch bundle for Etsy exactly like the app's Pattern bundle page: buyer zips (colour and black & white PDF per design, split into 2 or more zips that each stay under Etsy's 20 MB), your finished photos in Etsy order (the cover gets the shop's heading and INSTANT PDF badge) followed by the 1:1 images of every pattern (tiles, then all together), 5 infographics and the stitch video (every design, up to three of them stitched colour by colour, then the total; needs ffmpeg), and the Etsy SEO text, all in one folder without subfolders. Deliver that folder as it is. Use package_bundle instead for one zip with everything in it.", {
     shop: shopArg,
     designs: z.array(z.object({ pattern: z.string().describe(".stitch.json path or URL"), name: z.string().trim().min(1).max(120).optional() })).min(2).max(25),
     title: z.string().trim().max(140).default("").describe("Bundle name (written by AI when left out)."),
-    cover: z.string().optional().describe("Cover photo without text on it (path or URL). Left out: listing image 01 is missing."),
+    cover: z.string().optional().describe("Cover photo without text on it (path or URL). Left out: image 01 is drawn from the patterns themselves, in the shop's infographic style."),
     photos: z.array(z.string()).max(20).default([]).describe("Your other listing photos (paths or URLs), in listing order."),
-    coverText: z.string().max(200).optional().describe('Cover heading, "\\n" for a new line. Default: "N ● BUNDLE NAME" and "W X H STITCHES" below it ("UP TO" the largest when sizes differ).'),
+    coverText: z.string().max(200).optional().describe('Cover heading, "\\n" for a new line. Default: "N ● BUNDLE NAME" and "W X H STITCHES" below it ("UP TO" the largest when sizes differ). Only with your own cover photo.'),
     nameDesigns: z.boolean().default(false).describe("AI names every design given without a name, as the page does (default: the pattern's own title)."),
     include: z.array(z.enum(["zips", "photos", "infographics", "video", "seo"])).min(1).default(["zips", "photos", "infographics", "video", "seo"]).describe("What to make. [\"photos\"] = the page's Download cover images: quick, for checking the cover text and photo order. seo takes 1-3 minutes."),
     keywords: z.array(z.string()).max(200).default([]), pdfSettings: pdfShape,
@@ -1675,6 +1703,7 @@ Fully transparent background: only the design itself is visible, centred, with n
     const zips = pdfFiles.length ? splitDeliverables(pdfFiles) : [], brief = { title: a.title, designs, count: 1, layouts: [], headline: "", notes: "" };
     if (!brief.title) { step("Naming the bundle"); brief.title = (await api("bundle/name", brief)).name; }
     const heading = typedHeading(a.coverText ?? coverHeading(list.length, brief.title, list)), photos: { name: string; data: Uint8Array }[] = [];
+    if (makes("photos") && !a.cover) { step("Cover"); photos.push(await autoCover(list, brief.title, shop)); }
     for (const { img, i } of loaded) {
       step(`Listing photo ${i + 1}`);
       const isCover = i === 0;
@@ -1688,17 +1717,20 @@ Fully transparent background: only the design itself is visible, centred, with n
       buyerZips.push({ file: await save(path.join(dir, `${slug}-part-${i + 1}-of-${zips.length}.zip`), data), megabytes: +(data.length / 1e6).toFixed(1), contents: entries.map(e => e.name) });
     }
     const listingImages = await Promise.all(photos.map(p => save(path.join(dir, p.name), p.data)));
-    if (makes("infographics")) { step("Infographics"); listingImages.push(...await mockups(list[0], dir, undefined, 2000, undefined, "bundle", a.photos.length + 2)); }
+    const first = a.photos.length + 2 + squareCount(list.length);
+    if (makes("infographics")) {
+      step("Infographics");
+      for (const f of await autoSquares(list, brief.title, shop, a.photos.length + 2)) listingImages.push(await save(path.join(dir, f.name), f.data));
+      listingImages.push(...await mockups(list[0], dir, undefined, 2000, undefined, "bundle", first));
+    }
     let video: string | undefined;
     if (makes("video")) {
       step("Video");
       try {
-        const pdf = new Uint8Array(createPatternPdf(list[0], { ...pdfSettingsFor(list[0], a.pdfSettings), chartMode: "colour" }, { title: list[0].title }).output("arraybuffer"));
-        video = await pdfVideo(pdf, bundlePreview(list.map(bundleTile)), path.join(dir, `${listingPhotoName(a.photos.length + 2 + LISTING_PHOTO_ORDER.bundle.length, "video")}.mp4`), false, undefined, list.length);
+        video = await stitchClip(list, path.join(dir, `${listingPhotoName(first + LISTING_PHOTO_ORDER.bundle.length, "video")}.mp4`), brief.title, shop);
       } catch (e) { notes.push(`Video was left out: ${(e as Error).message}`); }
     }
     if (zips.length > ETSY_MAX_FILES) notes.push(`Etsy takes ${ETSY_MAX_FILES} files per listing, so ${zips.length} zips won't fit: use fewer or smaller designs.`);
-    if (!a.cover) notes.push("No cover photo given, so listing image 01 is missing.");
     let seo: (SeoResult & { file: string }) | undefined;
     if (makes("seo") && !writesSeo(shop)) notes.push(NO_SEO);
     else if (makes("seo")) {
@@ -1775,29 +1807,30 @@ Fully transparent background: only the design itself is visible, centred, with n
     return ok({ folder: dir, zip, files, listings: rows.map(r => ({ n: r.n, file: r.file, title: r.copy?.title, description: r.copy?.description })), notes }, [await thumb(rows[0].bytes)]);
   });
 
-  const coverTextArg = z.string().max(120).optional().describe('Cover heading, "\\n" for a new line. Default: "PATTERN NAME" and "W X H STITCHES" below it.');
+  const coverTextArg = z.string().max(120).optional().describe('Cover heading, "\\n" for a new line. Default: "PATTERN NAME" and "W X H STITCHES" below it. Only with your own cover photo.');
   const exportShape = {
-    cover: z.string().optional().describe("Your own finished photo without text on it (path or URL; single listings): becomes listing image 01, the 3:4 hero cover, instead of the AI hero."),
+    cover: z.string().optional().describe("Your own finished photo without text on it (path or URL; single listings): becomes listing image 01, the 3:4 hero cover, instead of the AI hero. Left out (and no aiPhoto): image 01 is drawn from the pattern itself."),
     photos: z.array(z.string()).max(10).default([]).describe("Your other listing photos (paths or URLs), in order, after `cover`: images 02, 03… with the INSTANT PDF badge. Tall photos become 3:4, the rest 1:1."), coverText: coverTextArg,
     title: z.string().max(120).optional().describe("Listing name (default: first pattern's title)."),
     listingType: z.enum(["auto", ...LISTING_KINDS] as ["auto", ...ListingKind[]]).default("auto").describe("Decides the listing photos: single (AI hero + detail when aiPhoto, our mockups and infographics, instant-download guide), bundle (one-zip guide; AI photos via create_bundle_images) or custom (covers first, customer photo = artwork, custom guide, no AI hero). auto = bundle for several patterns, else single."),
     delivery: delivery.describe("How the single-design AI photo gets made. " + delivery.description), aiPhoto: z.boolean().default(false).describe("Also make the first two listing photos with AI (imageTasks / prompts, generated by YOU, never by this server): 01 the in-use hero (styled scene; pass display \"ornament\" for Christmas designs) and 02 a close-up detail of the stitches. Our own images then start at 03. Off by default."), artwork: z.string().optional().describe("Original artwork for the AI photo."),
     display: z.enum(LISTING_DISPLAYS.map(d => d.id) as [ListingDisplay, ...ListingDisplay[]]).default("auto"),
     scenes: z.array(z.enum(MOCKUP_SCENES.map(s => s.id) as [MockupSceneId, ...MockupSceneId[]])).optional(),
-    video: z.boolean().default(true).describe("Square 1080×1080 video."), verticalVideo: z.boolean().default(false).describe("9:16 1080×1920 scrolling video (Reels/TikTok). Off by default: listing zips carry only the 1:1 video."), seo: z.boolean().default(true), keywords: z.array(z.string()).default([]),
+    video: z.boolean().default(true).describe("1080×1080 stitch video (the design stitched colour by colour)."), verticalVideo: z.boolean().default(false).describe("9:16 1080×1920 scrolling video (Reels/TikTok). Off by default: listing zips carry only the stitch video."), seo: z.boolean().default(true), keywords: z.array(z.string()).default([]),
     pdfSettings: pdfShape,
     templateId: z.string().optional().describe("Also add mockups from this saved template (list_templates), beside the built-in ones."),
     ratios: templateRatios, platforms: templatePlatforms,
   };
-  tool(server, "create_pattern_cover", "The hero cover and other listing photos of a single cross stitch pattern, like the editor's Hero & cover photos panel: the user's own finished photo (e.g. their AI image, no text on it) as a 3:4 JPEG (2000×2667) with the pattern name and size as heading and the shop's INSTANT PDF badge, saved as <name>-01-cover.jpg beside the pattern. `photos` become 02, 03… with the badge only (tall ones 3:4, the rest 1:1). export_listing takes the same `cover` and `photos` and puts them first in the listing. Bundles: package_pattern_bundle.", {
-    pattern: z.string().describe(".stitch.json path or URL"), photo: z.string().describe("Cover photo path or URL."), photos: z.array(z.string()).max(10).default([]).describe("Other photos (paths or URLs), in listing order."), coverText: coverTextArg, shop: shopArg,
+  tool(server, "create_pattern_cover", "The hero cover and other listing photos of a single cross stitch pattern, like the editor's Hero & cover photos panel: the user's own finished photo (e.g. their AI image, no text on it) as a 3:4 JPEG (2000×2667) with the pattern name and size as heading and the shop's INSTANT PDF badge, saved as <name>-01-cover.jpg beside the pattern. Without `photo` the cover is drawn from the pattern itself (solid stitches, any shape) in the shop's infographic style. Also returns `squares`: the 1:1 image of the pattern that export_listing puts after the photos. `photos` become 02, 03… with the badge only (tall ones 3:4, the rest 1:1). export_listing takes the same `cover` and `photos` and puts them first in the listing. Bundles: package_pattern_bundle.", {
+    pattern: z.string().describe(".stitch.json path or URL"), photo: z.string().optional().describe("Cover photo path or URL. Left out: drawn from the pattern."), photos: z.array(z.string()).max(10).default([]).describe("Other photos (paths or URLs), in listing order."), coverText: coverTextArg, shop: shopArg,
   }, async a => {
     const p = trimPattern(await loadPattern(a.pattern)), made = await patternCovers(p, [a.photo, ...a.photos], a.coverText, shopOf(p, { shopName: a.shop }));
     const [cover, ...photos] = await Promise.all(made.map(f => save(path.join(outDir(a.pattern), `${safeFilename(p.title)}-${f.name}`), f.data)));
-    return ok({ cover, photos }, await Promise.all(made.map(f => thumb(f.data))));
+    const squares = await Promise.all((await autoSquares([p], p.title, shopOf(p, { shopName: a.shop }), made.length + 1)).map(f => save(path.join(outDir(a.pattern), `${safeFilename(p.title)}-${f.name}`), f.data)));
+    return ok({ cover, photos, squares }, await Promise.all(made.map(f => thumb(f.data))));
   });
 
-  tool(server, "export_listing", "Everything for an Etsy listing in one call, like the editor's 'Download everything': colour + B&W PDFs, all our own mockups and infographics (plus a saved template's mockups when templateId is given), square video, 9:16 scrolling video, SEO text, and one zip. No AI image by default; with aiPhoto=true, a single design's first TWO listing photos (01 in-use hero, 02 stitch close-up) come back per delivery: imageTasks YOU generate and save with save_generated_image, or one prompt file for the user (several designs: create_bundle_images). AI steps that fail are skipped and reported.", {
+  tool(server, "export_listing", "Everything for an Etsy listing in one call, like the editor's 'Download everything': colour + B&W PDFs, all our own mockups and infographics (plus a saved template's mockups when templateId is given), stitch video, 9:16 scrolling video, SEO text, and one zip. No AI image by default; with aiPhoto=true, a single design's first TWO listing photos (01 in-use hero, 02 stitch close-up) come back per delivery: imageTasks YOU generate and save with save_generated_image, or one prompt file for the user (several designs: create_bundle_images). AI steps that fail are skipped and reported.", {
     patterns: z.array(z.string()).min(1).max(25), ...exportShape,
   }, async (a, extra) => { const { result, images } = await exportListing(a.patterns, a, progress(extra)); return ok(result, images); });
 

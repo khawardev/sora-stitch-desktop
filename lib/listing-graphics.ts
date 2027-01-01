@@ -257,7 +257,8 @@ export function card(ctx: CanvasRenderingContext2D, b: Box) {
 
 export function renderListingGraphic(input: Pattern, id: ListingGraphicId, size = 2000, shop = brand(input.pdfSettings).name, bundle = false): HTMLCanvasElement {
   setTheme(shop);
-  const p = trimPattern(input), S = size, canvas = document.createElement("canvas");
+  // `design`: without the blank fabric round it, so its picture is as large as it fits.
+  const p = trimPattern(input), design = trimPattern({ ...input, canvas: undefined }), S = size, canvas = document.createElement("canvas");
   canvas.width = S; canvas.height = S;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Images aren't supported by this browser.");
@@ -270,7 +271,7 @@ export function renderListingGraphic(input: Pattern, id: ListingGraphicId, size 
     // Stitched, not flat colour: the buyer sees the finished piece. Drawn at the card's own resolution so every stitch
     // stays crisp (and small enough to use the listing-photo stitch).
     const inner = { x: b.x + b.w * 0.06, y: b.y + b.h * 0.06, w: b.w * 0.88, h: b.h * 0.88 };
-    const stitched = renderPatternStitchCanvas(p, p.palette.map(t => t.rgb as [number, number, number]), Math.min(inner.w / p.width, inner.h / p.height), true);
+    const stitched = renderPatternStitchCanvas(design, design.palette.map(t => t.rgb as [number, number, number]), Math.min(inner.w / design.width, inner.h / design.height), true, "solid", true);
     const k = Math.min(inner.w / stitched.width, inner.h / stitched.height);
     ctx.drawImage(stitched, inner.x + (inner.w - stitched.width * k) / 2, inner.y + (inner.h - stitched.height * k) / 2, stitched.width * k, stitched.height * k);
   } else if (id === "info-sizes") {
@@ -278,7 +279,7 @@ export function renderListingGraphic(input: Pattern, id: ListingGraphicId, size 
     const b = { x: S * 0.075, y: S * 0.185, w: S * 0.85, h: S * 0.71 };
     card(ctx, b);
     const cw = input.canvas ? input.width : p.width, ch = input.canvas ? input.height : p.height;
-    const stitched = renderPatternStitchCanvas(p, p.palette.map(t => t.rgb as [number, number, number]), Math.min(24, S * 0.6 / Math.max(p.width, p.height)), true);
+    const stitched = renderPatternStitchCanvas(design, design.palette.map(t => t.rgb as [number, number, number]), Math.min(24, S * 0.6 / Math.max(design.width, design.height)), true, "solid", true);
     const area = { x: b.x, y: b.y + b.h * 0.04, w: b.w, h: b.h * 0.3 }, k = Math.min(area.w * 0.9 / stitched.width, area.h / stitched.height);
     ctx.drawImage(stitched, area.x + (area.w - stitched.width * k) / 2, area.y + (area.h - stitched.height * k) / 2, stitched.width * k, stitched.height * k);
     ctx.fillStyle = INK; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.font = `600 ${S * 0.022}px ${SANS}`;
@@ -331,7 +332,7 @@ function gridGraphic(ctx: CanvasRenderingContext2D, input: Pattern, p: Pattern, 
   const cw = input.canvas ? input.width : p.width, ch = input.canvas ? input.height : p.height, whole = { x: 0, y: 0, w: p.width, h: p.height };
   const plural = (n: number, word: string) => `${word}${n === 1 ? "" : "s"}`, stitches = `${cw} × ${ch} stitches`;
   const art = (c: CanvasRenderingContext2D, b: Box) => {
-    const s = renderPatternStitchCanvas(p, p.palette.map(t => t.rgb as [number, number, number]), Math.min(b.w / p.width, b.h / p.height), true), k = Math.min(b.w / s.width, b.h / s.height);
+    const d = trimPattern({ ...input, canvas: undefined }), s = renderPatternStitchCanvas(d, d.palette.map(t => t.rgb as [number, number, number]), Math.min(b.w / d.width, b.h / d.height), true, "solid", true), k = Math.min(b.w / s.width, b.h / s.height);
     c.drawImage(s, b.x + (b.w - s.width * k) / 2, b.y + (b.h - s.height * k) / 2, s.width * k, s.height * k);
   };
   // The PDF cover's own rows.

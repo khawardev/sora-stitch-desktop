@@ -13,7 +13,7 @@ import { PENDING_PATTERN_KEY, SaveToAccount, readCloudId, writeCloudId } from "@
 import { NativeSelect as Select } from "@/components/ui/native-select";
 import { MockupPanel } from "@/components/mockup-panel";
 import { AiPhotoPanel } from "@/components/ai-photo-panel";
-import { CoverPanel, coverFiles, type Cover } from "@/components/cover-panel";
+import { CoverPanel, autoCoverFile, autoSquareFiles, coverFiles, type Cover } from "@/components/cover-panel";
 import { TemplateMockupPanel } from "@/components/template-mockups";
 import { ImageDropzone } from "@/components/ui/image-dropzone";
 import { SeoPanel, keywordLibrary, loadSavedKeywords, useWritesSeo } from "@/components/seo-panel";
@@ -268,7 +268,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
   // Grid lines are never drawn on the editing canvas.
   const grid = false;
   const background = useSyncExternalStore(subscribeBackground, readBackground, () => "white" as const);
-  const stitchStyle = useSyncExternalStore(subscribeStitchStyle, getStitchStyle, () => "gaps" as const);
+  const stitchStyle = useSyncExternalStore(subscribeStitchStyle, getStitchStyle, () => "solid" as const);
   const [viewKey, setViewKey] = useState(0);
   const [threadPicker, setThreadPicker] = useState<"bar" | null>(null);
   const projectInput = useRef<HTMLInputElement>(null);
@@ -891,7 +891,7 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     finally { setSeoBusy(false); }
   }
 
-  // One zip with both PDFs, every listing mockup, the square video and the SEO text, so the browser makes a single download.
+  // One zip with both PDFs, every listing mockup, the stitch video and the SEO text, so the browser makes a single download.
   async function exportAll() {
     if (!exportPattern || !exportReady) return;
     const design = exportPattern;
@@ -905,8 +905,8 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
     })();
     listingSeo?.catch(() => {}); // awaited before zipping; avoids an unhandled rejection while other files render
     try {
-      const [{ pdfFilename }, { CROSS_STITCH_MADE_BY_ME, firstPhotoSlot, LISTING_PHOTO_ORDER, listingPhotoName, loadMockupTextures, mockupJpeg, renderMockup }, { createPatternVideo }, { aiMockupState }] = await Promise.all([import("@/lib/pdf"), import("@/lib/mockup"), import("@/lib/pattern-video"), import("@/lib/ai-mockup")]);
-      const kind = customListing ? "custom" : "single", order = LISTING_PHOTO_ORDER[kind], first = firstPhotoSlot(kind) + (customListing ? 0 : Math.max(0, (cover?.photos.length ?? 0) - 1));
+      const [{ pdfFilename }, { CROSS_STITCH_MADE_BY_ME, firstPhotoSlot, LISTING_PHOTO_ORDER, listingPhotoName, loadMockupTextures, mockupJpeg, renderMockup }, { createStitchVideo }, { aiMockupState }] = await Promise.all([import("@/lib/pdf"), import("@/lib/mockup"), import("@/lib/stitch-video"), import("@/lib/ai-mockup")]);
+      const kind = customListing ? "custom" : "single", order = LISTING_PHOTO_ORDER[kind], square = firstPhotoSlot(kind) + (customListing ? 0 : Math.max(0, (cover?.photos.length ?? 0) - 1)), first = square + (customListing ? 0 : 1);
       // The custom covers show the customer's photo (the image the chart came from), when there is one.
       const photo = kind === "custom" && source ? await new Promise<HTMLImageElement | undefined>(done => { const img = new window.Image(); img.onload = () => done(img); img.onerror = () => done(undefined); img.src = source; }) : undefined;
       await loadMockupTextures();
@@ -922,16 +922,16 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
       // Photos are numbered by Etsy slot (01 hero … 09 video) so they upload in order. No AI photo is generated here
       // (it costs a generation); the hero made in the AI photo panel goes in as 01 when it matches the chart.
       const listingFolder = `${name}-listing`, ai = aiMockupState();
-      let heroNote = "";
       if (kind === "custom") { /* the covers lead a custom listing: no AI hero */ }
       else if (cover) files.push(...(await coverFiles(cover, { ...design, title: exportName }, brand(design.pdfSettings).name)).map(f => ({ ...f, name: `${listingFolder}/${f.name}` })));
       else if (ai.photo && !ai.photo.artwork && ai.photo.pattern === design) await add(`${listingFolder}/${listingPhotoName(1, "hero-ai-photo")}.jpg`, ai.photo.blob);
-      else heroNote = " Slot 01 (the hero) is missing: upload your photo under Hero & cover photos or make one in the AI photo panel, then export again.";
+      else { const f = await autoCoverFile([design], exportName, brand(design.pdfSettings).name); files.push({ ...f, name: `${listingFolder}/${f.name}` }); }
+      if (kind !== "custom") files.push(...(await autoSquareFiles([design], exportName, brand(design.pdfSettings).name, square)).map(f => ({ ...f, name: `${listingFolder}/${f.name}` })));
       for (const [index, scene] of order.entries()) {
         setBusy(`Creating photo ${index + first}: ${scene}`);
         await add(`${listingFolder}/${listingPhotoName(index + first, scene)}.jpg`, await mockupJpeg(design, scene, 2000, s => renderMockup(design, scene, s, { photo })));
       }
-      const { blob, extension } = await createPatternVideo(design, setBusy);
+      const { blob, extension } = await createStitchVideo([design], exportName, setBusy);
       await add(`${listingFolder}/${listingPhotoName(order.length + first, "video")}.${extension}`, blob);
       setBusy("Adding the made-by-me video");
       const clip = await fetch(CROSS_STITCH_MADE_BY_ME);
@@ -942,18 +942,18 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
         await add(`${name}-etsy-seo.txt`, new Blob([seoText(await listingSeo)], { type: "text/plain" }));
       }
       await downloadFolder(files, `${name}-all-files`);
-      setNotice(`All files ready: colour and black & white PDFs, photos numbered by Etsy slot and the video in the ${name}-listing folder${listingSeo ? ", plus the SEO text at the top level" : ""}.${heroNote}`);
+      setNotice(`All files ready: colour and black & white PDFs, photos numbered by Etsy slot and the video in the ${name}-listing folder${listingSeo ? ", plus the SEO text at the top level" : ""}.`);
     } catch(e) { setError(message(e)); } finally { setBusy(null); }
   }
 
   async function exportVideo(vertical = false) {
     if (!pattern || !stats?.total) return;
-    setBusy(`Preparing ${vertical ? "9:16" : "square"} video`); setError("");
+    setBusy(`Preparing ${vertical ? "9:16" : "stitch"} video`); setError("");
     try {
-      const {createPatternVideo} = await import("@/lib/pattern-video");
-      const {blob,extension} = await createPatternVideo(exportPattern ?? pattern,setBusy,vertical);
-      downloadBlob(blob,`${safeFilename(pattern.title)}-${vertical ? "9x16" : "square"}-preview.${extension}`);
-      setNotice(`${vertical ? "9:16" : "Square"} video ready (${extension.toUpperCase()}). Check your downloads.`);
+      const design = exportPattern ?? pattern;
+      const {blob,extension} = vertical ? await (await import("@/lib/pattern-video")).createPatternVideo(design,setBusy,true) : await (await import("@/lib/stitch-video")).createStitchVideo([design],design.title,setBusy);
+      downloadBlob(blob,`${safeFilename(pattern.title)}-${vertical ? "9x16-preview" : "stitch-video"}.${extension}`);
+      setNotice(`${vertical ? "9:16" : "Stitch"} video ready (${extension.toUpperCase()}). Check your downloads.`);
     } catch(e) { setError(message(e)); } finally { setBusy(null); }
   }
 
@@ -1786,12 +1786,12 @@ export function Studio({ embed }: { embed?: StudioEmbed } = {}) {
               Download black & white PDF
             </Button>
             <Button variant="outline" fullWidth disabled={!stats?.total || Boolean(processing)} onClick={() => void exportVideo()}>
-              <Video /> Download square video
+              <Video /> Download stitch video
             </Button>
             <Button variant="outline" fullWidth disabled={!stats?.total || Boolean(processing)} onClick={() => void exportVideo(true)}>
               <Video /> Download 9:16 video
             </Button>
-            <p className="text-xs">Square 1080 × 1080 · 9:16 1080 × 1920 scrolling pages (12 s) · MP4 or WebM. Pauses while you are on another tab.</p>
+            <p className="text-xs">Stitch video 1080 × 1080, stitched colour by colour (9 s) · 9:16 1080 × 1920 scrolling pages (12 s) · MP4 or WebM. Pauses while you are on another tab.</p>
             <Button variant="outline" fullWidth disabled={!stats?.total || Boolean(processing)} onClick={exportPng}>
               <ImagePlus />
               Save preview image

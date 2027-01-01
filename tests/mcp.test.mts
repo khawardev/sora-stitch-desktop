@@ -39,10 +39,10 @@ test("lists every tool and its options", async () => {
   }
 });
 
-test("stitched-image tools take a stitchStyle (gaps default, solid, classic)", async () => {
+test("stitched-image tools take a stitchStyle (solid default, gaps, classic)", async () => {
   const { tools } = await client.listTools();
   const caps = await call("stitch_capabilities");
-  assert.equal(caps.stitchStyles.default, "gaps");
+  assert.equal(caps.stitchStyles.default, "solid");
   assert.deepEqual(caps.stitchStyles.options.map((o: { id: string }) => o.id), ["gaps", "solid", "classic"]);
   for (const name of caps.stitchStyles.tools) {
     const tool = tools.find(t => t.name === name);
@@ -161,6 +161,10 @@ test("10 x 14 on 14-count supports visual inspection, precise edits and accurate
   const p = trimPattern(JSON.parse(await readFile(painted.file, "utf8")) as Pattern);
   const expected = renderPatternStitchCanvas(p, p.palette.map(t => t.rgb as [number, number, number]), Math.min(28, 1600 / Math.max(p.width, p.height))).toDataURL("image/png");
   assert.ok(bytes.equals(Buffer.from(expected.split(",")[1], "base64")), "must render current editable stitches with the whole canvas");
+  const small = (style: "solid" | "gaps", closeUp?: boolean) => renderPatternStitchCanvas({ ...p, width: 1, height: 1, cells: [0] }, [[200, 30, 40]], 12, true, style, closeUp).toDataURL("image/png");
+  assert.equal(small("solid"), small("solid", true), "small solid stitches use the close-up stitch");
+  assert.equal(small("gaps"), small("gaps", false), "other styles keep their own small stitch");
+  assert.notEqual(small("solid"), small("solid", false));
   assert.ok(bytes.equals(await readFile(preview.preview)));
   const meta = await sharp(bytes).metadata();
   assert.ok(Math.abs(meta.width! / meta.height! - 10 / 14) < .001);
@@ -381,7 +385,7 @@ test("bulk-edits images like the Bulk editor and makes close-up mockups", async 
 test("exports a listing folder and zip without the AI steps", { skip: spawnSync("ffmpeg", ["-version"]).status !== 0 && "ffmpeg not installed" }, async () => {
   const made = await call("create_pattern", { image: "public/example-goose.png", title: "Goose export", widthStitches: 40 });
   const result = await call("export_listing", { patterns: [made.file], delivery: "agent", aiPhoto: false, seo: false, scenes: ["frame-photo"] });
-  assert.ok(result.files.some((f: string) => f.endsWith("-square-preview.mp4")) && !result.files.some((f: string) => f.endsWith("-9x16-preview.mp4")) && result.files.filter((f: string) => f.endsWith(".pdf")).length === 2);
+  assert.ok(result.files.some((f: string) => f.endsWith("-stitch-video.mp4")) && !result.files.some((f: string) => f.endsWith("-9x16-preview.mp4")) && result.files.filter((f: string) => f.endsWith(".pdf")).length === 2);
   assert.ok((await stat(result.zip)).size > 50_000);
   // Only what was asked for, right after converting: colour PDF + 9:16 video, 1080×1920.
   const picked = await call("create_pattern", { image: "public/example-goose.png", title: "Goose deliver", widthStitches: 40, deliver: ["colourPdf", "verticalVideo"] });
@@ -471,11 +475,13 @@ test("create_pattern_cover makes the 3:4 cover and export_listing puts it first"
   assert.deepEqual(sizes, [["cover-goose-02-photo.jpg", 2000, 2667], ["cover-goose-03-photo.jpg", 2000, 2000]], "tall photos stay 3:4, the rest are 1:1");
   const three = await call("export_listing", { ...plain, scenes: undefined, cover: photo, photos: [cover, photo] });
   const slots = three.files.map((f: string) => path.basename(f)).filter((f: string) => /^\d\d-.*jpg$/.test(f)).sort();
-  assert.deepEqual(slots.slice(0, 3), ["01-cover.jpg", "02-photo.jpg", "03-photo.jpg"]);
+  assert.deepEqual(slots.slice(0, 5), ["01-cover.jpg", "02-photo.jpg", "03-photo.jpg", "04-pattern.jpg", "05-info-included.jpg"]);
   assert.deepEqual(slots.map((f: string) => Number(f.slice(0, 2))), slots.map((_: string, i: number) => i + 1), "mockups follow the photos, one image per slot");
   assert.ok((await call("export_listing", { ...plain, photos: [photo] })).notes.some((n: string) => /pass cover too/.test(n)));
   const two = await call("export_listing", { ...plain, patterns: [file, file], cover: photo });
-  assert.ok(!two.files.some((f: string) => f.endsWith("01-cover.jpg")) && two.notes.some((n: string) => /package_pattern_bundle/.test(n)));
+  const drawn = await call("create_pattern_cover", { pattern: file }), auto = (await call("export_listing", plain)).files.find((f: string) => path.basename(f) === "01-cover.jpg");
+  assert.ok(auto && (await readFile(drawn.cover)).equals(await readFile(auto)) && !usual.equals(await readFile(auto)), "without a photo the cover is drawn from the pattern");
+  assert.ok(two.files.some((f: string) => f.endsWith("01-cover.jpg")) && two.notes.some((n: string) => /package_pattern_bundle/.test(n)));
 });
 
 test("package_pattern_bundle splits buyer PDFs into zips and orders the listing images", async () => {
@@ -490,19 +496,23 @@ test("package_pattern_bundle splits buyer PDFs into zips and orders the listing 
     names.push(...(await unzipFiles(await readFile(z.file))).map(e => e.name));
   }
   assert.deepEqual(names, ["a", "b", "c"].flatMap((n, i) => ["color", "black-and-white"].map(v => `0${i + 1}-goose-${n}-${v}.pdf`)));
-  assert.deepEqual(out.listingImages.map((f: string) => path.basename(f)), ["01-cover.jpg", "02-photo.jpg", "03-info-included.jpg", "04-info-sizes.jpg", "05-info-preview.jpg", "06-info-chart-styles.jpg", "07-info-order-bundle.jpg"]);
+  assert.deepEqual(out.listingImages.map((f: string) => path.basename(f)), ["01-cover.jpg", "02-photo.jpg", "03-pattern-tiles.jpg", "04-all-patterns.jpg", "05-info-included.jpg", "06-info-sizes.jpg", "07-info-preview.jpg", "08-info-chart-styles.jpg", "09-info-order-bundle.jpg"]);
   const { width, height } = await (await import("sharp")).default(out.listingImages[0]).metadata();
   assert.deepEqual([width, height], [2000, 2667], "3:4 cover");
   assert.deepEqual([...new Set([...out.listingImages, ...out.buyerZips.map((z: { file: string }) => z.file)].map(f => path.dirname(f)))], [out.folder], "one folder, no subfolders");
   assert.deepEqual(out.notes, []);
   const bare = await call("package_pattern_bundle", { title: "Goose Set", designs, include: ["zips", "photos", "infographics"] });
-  assert.match(bare.notes[0], /image 01 is missing/);
-  assert.equal(path.basename(bare.listingImages[0]), "02-info-included.jpg");
+  assert.deepEqual([bare.notes, bare.listingImages.slice(0, 2).map((f: string) => path.basename(f))], [[], ["01-cover.jpg", "02-pattern-tiles.jpg"]], "without a photo the cover is drawn from the patterns");
   const quick = await call("package_pattern_bundle", { title: "Goose Set", designs, cover: "public/example-goose.png", include: ["photos"] });
   assert.deepEqual([quick.buyerZips, quick.listingImages.length, quick.video], [[], 1, undefined]);
   const clip = await call("package_pattern_bundle", { title: "Goose Set", designs, photos: ["public/example-goose.png"], include: ["video"] });
-  assert.equal(path.basename(clip.video), "08-video.mp4", "numbered after the infographics");
+  assert.equal(path.basename(clip.video), "10-video.mp4", "numbered after the infographics");
   assert.ok((await stat(clip.video)).size > 10_000);
+  const shape = (video: string) => spawnSync("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "csv=p=0", video]).stdout.toString().trim().split(/\s+/);
+  assert.deepEqual(shape(clip.video).map(v => v.split(",").map(Number)), [[1080, 1080], [9.5]], "the bundle stitch video, under 10 s");
+  const single = await call("create_video", { pattern: file, shop: "Fable & Row" });
+  assert.match(single.file, /goose-stitch-video\.mp4$/);
+  assert.deepEqual(shape(single.file).map(v => v.split(",").map(Number)), [[1080, 1080], [9]]);
 });
 
 test("blended threads and half stitches flow through create_pattern, set_stitch_type, previews and PDFs", async () => {

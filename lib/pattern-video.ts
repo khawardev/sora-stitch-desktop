@@ -11,6 +11,8 @@ function fit(ctx:CanvasRenderingContext2D,image:HTMLCanvasElement|HTMLImageEleme
   const scale=Math.min(w/image.width,h/image.height);
   ctx.drawImage(image,x+(w-image.width*scale)/2,y+(h-image.height*scale)/2,image.width*scale,image.height*scale);
 }
+// Cross stitch listings now use the stitch video (stitch-video.ts). This PDF scroll video is kept as a backup for them
+// (createPatternVideo without `vertical`, createBundleVideo); the tapestry and filet pages still use it.
 // The 1:1 video (1080×1080) in the listing infographic look: one wide card shows the finished design (slow push-in),
 // then the PDF pages stacked below it, zoomed to the card's width, scroll past like someone reading: a smooth glide,
 // a short pause at each page's top, the next glide. Shared with the Node video export.
@@ -47,9 +49,9 @@ export function drawVideoFrame(ctx:CanvasRenderingContext2D,_logo:HTMLCanvasElem
   });
   ctx.restore();
 }
-// Every design of a bundle in one grid, shaped like the square video's card.
-export function bundlePreview(designs:(HTMLCanvasElement|HTMLImageElement)[]):HTMLCanvasElement{
-  const canvas=document.createElement("canvas");canvas.width=1800;canvas.height=1360;
+// Every design of a bundle in one grid, by default shaped like the square video's card.
+export function bundlePreview(designs:(HTMLCanvasElement|HTMLImageElement)[],height=1360):HTMLCanvasElement{
+  const canvas=document.createElement("canvas");canvas.width=1800;canvas.height=height;
   const ctx=canvas.getContext("2d")!,cols=Math.ceil(Math.sqrt(designs.length)),rows=Math.ceil(designs.length/cols),w=canvas.width/cols,h=canvas.height/rows;
   designs.forEach((image,i)=>{
     const row=Math.floor(i/cols),inRow=Math.min(cols,designs.length-row*cols);

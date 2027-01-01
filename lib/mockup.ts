@@ -1,5 +1,5 @@
 import { FRAME_HOLES, HOOP_HOLES } from "./mockup-photo-grids";
-import { createTintedStitchCanvas, PHOTO_STITCH_MAX } from "./stitch-texture";
+import { createTintedStitchCanvas, getStitchStyle, PHOTO_STITCH_MAX } from "./stitch-texture";
 import { facts, isListingGraphic, LISTING_GRAPHICS, renderListingGraphic, tracked } from "./listing-graphics";
 import { loadCanvasFonts } from "./canvas-fonts";
 import { hoopCrop } from "./pattern";
@@ -296,11 +296,12 @@ function stitchTile(rgb: number[], pitch: number, rng: Rng, halfStitch = false, 
     // stitched surface, not identical copies of one stitch.
     const shade = 1 + (rng() - 0.5) * 0.1, varied = rgb.map(v => Math.min(255, v * shade));
     // Drawn at 2× and scaled down smoothly: crisper than sampling straight at mockup size (8-14px), and still small
-    // enough to use the listing-photo stitch (PHOTO_STITCH_MAX), which is what makes a mockup read as a real piece.
+    // enough to use the listing-photo stitch (PHOTO_STITCH_MAX). Solid stitches always use the close-up one.
+    const smallest = getStitchStyle() === "solid" ? PHOTO_STITCH_MAX + 1 : 1;
     const tc = tile.getContext("2d")!;
     tc.imageSmoothingEnabled = true;
     tc.imageSmoothingQuality = "high";
-    tc.drawImage(createTintedStitchCanvas(varied, pitch <= PHOTO_STITCH_MAX ? Math.min(PHOTO_STITCH_MAX, Math.ceil(pitch * 2)) : Math.ceil(pitch), halfStitch, dense), pad, pad, pitch, pitch);
+    tc.drawImage(createTintedStitchCanvas(varied, Math.max(smallest, pitch <= PHOTO_STITCH_MAX ? Math.min(PHOTO_STITCH_MAX, Math.ceil(pitch * 2)) : Math.ceil(pitch)), halfStitch, dense), pad, pad, pitch, pitch);
     return { tile, pad };
   }
   const pad = Math.ceil(pitch * 0.2), size = Math.ceil(pitch + pad * 2), tile = makeCanvas(size, size), ctx = tile.getContext("2d")!;

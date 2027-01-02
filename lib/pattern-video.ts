@@ -11,8 +11,8 @@ function fit(ctx:CanvasRenderingContext2D,image:HTMLCanvasElement|HTMLImageEleme
   const scale=Math.min(w/image.width,h/image.height);
   ctx.drawImage(image,x+(w-image.width*scale)/2,y+(h-image.height*scale)/2,image.width*scale,image.height*scale);
 }
-// Cross stitch listings now use the stitch video (stitch-video.ts). This PDF scroll video is kept as a backup for them
-// (createPatternVideo without `vertical`, createBundleVideo); the tapestry and filet pages still use it.
+// Listings now use the stitch video (stitch-video.ts) and the crochet video (crochet-video.ts). This PDF scroll video is
+// kept as a backup (createPatternVideo without `vertical`, createBundleVideo).
 // The 1:1 video (1080×1080) in the listing infographic look: one wide card shows the finished design (slow push-in),
 // then the PDF pages stacked below it, zoomed to the card's width, scroll past like someone reading: a smooth glide,
 // a short pause at each page's top, the next glide. Shared with the Node video export.
@@ -174,8 +174,7 @@ export async function createBundleVideo(designs:Pattern[],sample:Pattern,onProgr
   return createScrollVideo(new Uint8Array(doc.output("arraybuffer")),()=>bundlePreview(designs.map(bundleTile)),brand(sample.pdfSettings).name,onProgress,false,designs.length);
 }
 export const bundleTile=(p:Pattern)=>renderPatternStitchCanvas(p,p.palette.map(t=>t.rgb as [number,number,number]),Math.min(24,800/Math.max(p.width,p.height)));
-// The listing video for any product: the finished design card, then the PDF's pages scrolling past (also used by the
-// tapestry crochet page with its pattern graph PDF).
+// The listing video for any product: the finished design card, then the PDF's pages scrolling past.
 export async function createScrollVideo(pdfBytes:Uint8Array,makePreview:()=>HTMLCanvasElement,shop:string,onProgress:(message:string)=>void,vertical=false,designs=1):Promise<{blob:Blob;extension:string}> {
   const size=vertical?{width:1080,height:1920}:{width:1080,height:1080},duration=vertical?VERTICAL_VIDEO_MS:VIDEO_DURATION_MS+bundleHoldMs(designs);
   if(typeof MediaRecorder==="undefined" || !HTMLCanvasElement.prototype.captureStream) throw new Error("Video export needs a browser with canvas recording support. Try current Chrome or Safari.");

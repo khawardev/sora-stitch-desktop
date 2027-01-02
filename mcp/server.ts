@@ -521,7 +521,10 @@ async function ffmpegPath() {
 }
 // The listing video: the designs stitched thread by thread, the same frames as the browser export (lib/stitch-video).
 async function stitchClip(designs: Pattern[], file: string, title: string, shop: string) {
-  const v = stitchVideo(designs, { title, shop }), ctx = v.canvas.getContext("2d")!;
+  return recordVideo(stitchVideo(designs, { title, shop }), file);
+}
+async function recordVideo(v: ReturnType<typeof stitchVideo>, file: string) {
+  const ctx = v.canvas.getContext("2d")!;
   return encodeVideo(file, v.width, v.height, Math.round(v.durationMs / 1000 * 30), i => { v.frame(i * 1000 / 30); return Buffer.from(ctx.getImageData(0, 0, v.width, v.height).data.buffer); });
 }
 const stitchClipFile = (p: Pattern, dir: string) => path.join(dir, `${safeFilename(p.title)}-stitch-video.mp4`);
@@ -1901,8 +1904,8 @@ Fully transparent background: only the design itself is visible, centred, with n
     return ok({ file: await save(file, out) }, [await thumb(out)]);
   });
 
-  registerFiletTools({ tool: (name, description, shape, run) => tool(server, name, description, shape, args => run(args)), ok, thumb, readSource, pixelsFrom, save, out: OUT, pdfVideo });
-  registerTapestryTools({ tool: (name, description, shape, run) => tool(server, name, description, shape, args => run(args)), ok, thumb, readSource, pixelsFrom, save, out: OUT, pdfVideo });
+  registerFiletTools({ tool: (name, description, shape, run) => tool(server, name, description, shape, args => run(args)), ok, thumb, readSource, pixelsFrom, save, out: OUT, recordVideo });
+  registerTapestryTools({ tool: (name, description, shape, run) => tool(server, name, description, shape, args => run(args)), ok, thumb, readSource, pixelsFrom, save, out: OUT, recordVideo });
   return server;
 }
 

@@ -11,10 +11,10 @@ import { filetFiles } from "../lib/filet-files.ts";
 import { productSlug } from "../lib/craft-pdf.ts";
 import { uniqueSlugs } from "../lib/bundle-pattern.ts";
 import { chartPng, datedFolder, gatherFiles, home, packageList, put, zipBytes } from "./craft-common.ts";
-import { createFiletPdf } from "../lib/filet-pdf.ts";
 import { FILET_HERO_HEADING, FILET_LISTING, filetCleanPreview, filetListingName, renderFiletHero, renderFiletListing } from "../lib/filet-listing.ts";
 import { TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME } from "../lib/tapestry-listing.ts";
 import { brand, DEFAULT_BRAND } from "../lib/brand.ts";
+import { crochetVideo, filetPiece } from "../lib/crochet-video.ts";
 import { seoText, type SeoResult } from "../lib/seo.ts";
 import { DEFAULT_FILET_KEYWORDS } from "../lib/filet-seo.ts";
 import { FRAME_STYLES, type FrameStyle } from "../lib/tapestry.ts";
@@ -28,7 +28,7 @@ type Deps<R> = {
   pixelsFrom: (bytes: Buffer) => Promise<PixelBuffer>;
   save: (file: string, data: Uint8Array | string) => Promise<string>;
   out: string;
-  pdfVideo: (pdf: Uint8Array, preview: unknown, file: string, vertical?: boolean, shop?: string) => Promise<string>;
+  recordVideo: (video: ReturnType<typeof crochetVideo>, file: string) => Promise<string>;
 };
 
 const THREAD_IDS = THREADS.map(t => t.id) as [string, ...string[]];
@@ -74,7 +74,7 @@ function withMeta(p: FiletPattern, m: { title?: string; terms?: "US" | "UK"; thr
   return { ...p, gauge, title: m.title ?? p.title, terms: m.terms ?? p.terms, colour: m.colour?.toLowerCase() ?? p.colour, notes: m.notes ?? p.notes };
 }
 
-export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom, save, out, pdfVideo }: Deps<R>) {
+export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom, save, out, recordVideo }: Deps<R>) {
   const dirFor = (p: FiletPattern) => path.join(out, "filet", filetFilename(p.title));
   async function load(file: string) {
     try { return parseFilet(/^https?:\/\//i.test(file) ? await (await fetch(file)).json() : JSON.parse(await readFile(path.resolve(file), "utf8"))); }
@@ -202,7 +202,7 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
     files: z.array(z.string()).min(1).max(30).optional().describe("Several .filet.json files exported at the same time (the SEO AI calls run in parallel). Use instead of file."),
     folder: z.string().optional().describe("One folder for everything: each pattern's <slug>-export folder and zip go in here (default: next to each pattern file)."),
     seo: z.boolean().default(true).describe("Write the Etsy SEO text file (retried; the export fails without it). SoraStitch only: other shops never get it."),
-    video: z.boolean().default(true).describe("Write 06-video.mp4, the 1:1 listing video (clean preview, then the pattern PDF scrolling; needs ffmpeg)."),
+    video: z.boolean().default(true).describe("Write 06-video.mp4, the 1:1 listing video (the piece crocheted row by row, 9 s; needs ffmpeg)."),
     keywords: z.array(z.string().max(60)).max(100).optional().describe("Extra keywords added to the filet keyword pool."),
     shop: shopArg,
   }, async a => {
@@ -214,7 +214,7 @@ export function registerFiletTools<R>({ tool, ok, thumb, readSource, pixelsFrom,
       for (let i = 0; i < FILET_LISTING.length; i++) entries.push({ name: `${filetListingName(i)}.jpg`, data: await (renderFiletListing(p, FILET_LISTING[i].id, 2000, shop) as unknown as Canvas).encode("jpeg", 90) });
       if (a.video) {
         const tmp = path.join(base, `${slug}-video-${randomUUID()}.mp4`);
-        await pdfVideo(new Uint8Array(createFiletPdf(p, { paper: "letter", shop }).output("arraybuffer")), filetCleanPreview(p, 1600), tmp, false, shop);
+        await recordVideo(crochetVideo(filetPiece(p), shop), tmp);
         entries.push({ name: `${String(FILET_LISTING.length + 1).padStart(2, "0")}-video.mp4`, data: await readFile(tmp) });
         await rm(tmp, { force: true });
       }

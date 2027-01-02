@@ -28,18 +28,30 @@ const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); return 0.29
 const panelAspect = (p: TapestryPattern) => (p.width / p.gauge.stitchesPerInch) / (p.height / p.gauge.rowsPerInch);
 const fit = (aspect: number, b: Box): Box => { const w = Math.min(b.w, b.h * aspect), h = w / aspect; return { x: b.x + (b.w - w) / 2, y: b.y + (b.h - h) / 2, w, h }; };
 
-// Every stitch as a coloured cell; `stitched` adds a soft "v" per stitch so it reads as crochet, not pixels.
+// One single crochet: a plump "V" of two yarn legs that fills its square and tucks under the row above.
+function crochetTile(hex: string, size: number) {
+  const { c, ctx } = newCanvas(size, size), n = parseInt(hex.slice(1), 16), dark = lum(hex) < 60;
+  const shade = (k: number, add = 0) => `rgb(${[n >> 16, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * k + add)))).join()})`;
+  ctx.fillStyle = shade(0.7); ctx.fillRect(0, 0, size, size); ctx.lineCap = "round"; ctx.scale(size, size);
+  // Drawn for the rows above and below too, so the legs run on from tile to tile.
+  for (const dy of [-1, 0, 1]) for (const side of [-1, 1]) for (const [width, colour, off] of [[0.44, shade(0.86), 0], [0.34, shade(1, dark ? 8 : 0), 0], [0.08, shade(1.08, dark ? 34 : 16), -0.07]] as const) {
+    ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.beginPath();
+    ctx.moveTo(0.5 + side * 0.3 + off, dy + 0.02); ctx.quadraticCurveTo(0.5 + side * 0.27 + off, dy + 0.55, 0.5 + side * 0.1 + off, dy + 0.92); ctx.stroke();
+  }
+  return c;
+}
+// The whole piece in crocheted stitches, drawn large and scaled down where it is used.
+export function crochetedPanel(p: TapestryPattern): HTMLCanvasElement {
+  const cell = Math.max(6, Math.min(20, Math.floor(2400 / Math.max(p.width, p.height)))), { c, ctx } = newCanvas(p.width * cell, p.height * cell), tiles = p.palette.map(y => crochetTile(y.hex, cell * 3));
+  ctx.imageSmoothingQuality = "high";
+  p.cells.forEach((v, i) => ctx.drawImage(tiles[v], (i % p.width) * cell, Math.floor(i / p.width) * cell, cell, cell));
+  return c;
+}
+// Every stitch as a coloured cell, or the crocheted piece (`stitched`).
 function drawPanel(ctx: CanvasRenderingContext2D, p: TapestryPattern, b: Box, stitched = false) {
+  if (stitched) { ctx.imageSmoothingQuality = "high"; ctx.drawImage(crochetedPanel(p), b.x, b.y, b.w, b.h); return; }
   const cw = b.w / p.width, ch = b.h / p.height;
   for (let i = 0; i < p.cells.length; i++) { ctx.fillStyle = p.palette[p.cells[i]].hex; ctx.fillRect(b.x + (i % p.width) * cw, b.y + Math.floor(i / p.width) * ch, cw + 0.6, ch + 0.6); }
-  if (!stitched || cw < 4) return;
-  ctx.lineWidth = Math.max(0.6, cw * 0.09); ctx.lineCap = "round";
-  for (let i = 0; i < p.cells.length; i++) {
-    const x = b.x + (i % p.width) * cw, y = b.y + Math.floor(i / p.width) * ch, dark = lum(p.palette[p.cells[i]].hex) < 110;
-    ctx.strokeStyle = dark ? "rgba(255,255,255,0.13)" : "rgba(0,0,0,0.10)";
-    ctx.beginPath(); ctx.moveTo(x + cw * 0.18, y + ch * 0.28); ctx.lineTo(x + cw * 0.5, y + ch * 0.74); ctx.lineTo(x + cw * 0.82, y + ch * 0.28); ctx.stroke();
-    ctx.fillStyle = dark ? "rgba(0,0,0,0.25)" : "rgba(0,0,0,0.05)"; ctx.fillRect(x, y + ch * 0.9, cw, ch * 0.1);
-  }
 }
 // Chart look: square cells, light grid, darker every 10 stitches counted from the bottom-right (row 1, stitch 1).
 function drawGrid(ctx: CanvasRenderingContext2D, p: TapestryPattern, r: { x: number; y: number; w: number; h: number }, b: Box) {

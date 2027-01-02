@@ -25,7 +25,7 @@ import { TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME } from "@/lib/tapestry-li
 import { DEFAULT_FILET_KEYWORDS } from "@/lib/filet-seo";
 import { needsName } from "@/lib/tapestry-seo";
 import { seoText, type SeoResult } from "@/lib/seo";
-import { createScrollVideo } from "@/lib/pattern-video";
+import { createCrochetVideo, filetPiece } from "@/lib/crochet-video";
 import { brand, DEFAULT_BRAND, writesSeo } from "@/lib/brand";
 import { browserChartPng, pngCell } from "@/lib/craft-chart-png";
 import { productSlug } from "@/lib/craft-pdf";
@@ -327,13 +327,9 @@ export function FiletStudio() {
     const slug = productSlug(p.title, "filet-crochet");
     return files.map(f => ({ ...f, name: `${slug}-${f.name}` }));
   }
-  // 1:1 listing video: the finished piece (your hero photo when uploaded, else the clean preview), then the PDF scrolling.
+  // 1:1 listing video: the finished piece (your hero photo when uploaded), then crocheted row by row.
   function listingVideo(p: FiletPattern, hero: Design["hero"], shopName: string, progress: (m: string) => Promise<unknown>) {
-    const makePreview = () => {
-      if (!hero) return filetCleanPreview(p, 1600);
-      const c = document.createElement("canvas"); c.width = hero.img.naturalWidth; c.height = hero.img.naturalHeight; c.getContext("2d")!.drawImage(hero.img, 0, 0); return c;
-    };
-    return createScrollVideo(new Uint8Array(createFiletPdf(p, { paper, shop: shopName }).output("arraybuffer")), makePreview, shopName, m => void progress(`Video: ${m.replace(/…$/, "")}`));
+    return createCrochetVideo(() => filetPiece(p), shopName, hero?.img, m => void progress(`Video: ${m.replace(/…$/, "")}`));
   }
   // Etsy SEO, started first so it runs while the files render; retried, and no zip is made without it.
   function listingSeo(p: FiletPattern, shopName: string) {

@@ -21,7 +21,7 @@ import { tapestryPdf, TAPESTRY_DOCS, type TapestryDoc } from "@/lib/tapestry-pdf
 import { tapestryFiles, tapestryPngSpec } from "@/lib/tapestry-files";
 import { browserChartPng, pngCell } from "@/lib/craft-chart-png";
 import { productSlug } from "@/lib/craft-pdf";
-import { createScrollVideo } from "@/lib/pattern-video";
+import { createCrochetVideo, tapestryPiece } from "@/lib/crochet-video";
 import { renderTapestryHero, renderTapestryListing, tapestryCleanPreview, tapestryListingName, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME, TAPESTRY_HERO_TALL_NAME, HERO_TALL, TAPESTRY_LISTING, TAPESTRY_MADE_BY_ME } from "@/lib/tapestry-listing";
 import type { Pattern, PixelBuffer, Thread } from "@/lib/types";
 import { useSettingsHistory } from "@/hooks/use-settings-history";
@@ -327,14 +327,9 @@ export function TapestryStudio() {
     const slug = productSlug(p.title, "tapestry-crochet");
     return files.map(f => ({ ...f, name: `${slug}-${f.name}` }));
   }
-  // 1:1 listing video like the cross stitch one: the finished piece (your hero photo when uploaded, else the clean
-  // preview), then the pattern graph PDF's pages scrolling past.
+  // 1:1 listing video like the cross stitch one: the finished piece (your hero photo when uploaded), then crocheted row by row.
   function listingVideo(p: TapestryPattern, shopName: string, progress: (m: string) => Promise<unknown>) {
-    const makePreview = () => {
-      if (!hero) return tapestryCleanPreview(p, 1600);
-      const c = document.createElement("canvas"); c.width = hero.img.naturalWidth; c.height = hero.img.naturalHeight; c.getContext("2d")!.drawImage(hero.img, 0, 0); return c;
-    };
-    return createScrollVideo(new Uint8Array(tapestryPdf("graph", p, { paper, shop: shopName }).output("arraybuffer")), makePreview, shopName, m => void progress(`Video: ${m.replace(/…$/, "")}`));
+    return createCrochetVideo(() => tapestryPiece(p), shopName, hero?.img, m => void progress(`Video: ${m.replace(/…$/, "")}`));
   }
   // Etsy SEO (title, description, 13 tags), started first so it runs while the files render; retried, and no zip is made without it.
   function listingSeo(p: TapestryPattern, request: () => Promise<SeoResult>) {

@@ -11,9 +11,11 @@ import { bundlePreview, recordCanvas } from "./pattern-video";
 import { chartRgb, renderPatternStitchCanvas } from "./stitch-texture";
 import type { Pattern } from "./types";
 
-const W = 1080, H = 1080, L = 60, R = 1020, EDGE = "#cfd6e2";
+export const W = 1080, H = 1080;
+const L = 60, R = 1020, EDGE = "#cfd6e2";
 // Under 10 seconds: 9 s for one design, 9.5 s for a bundle.
-const FADE = 300, INTRO = 1000, STITCH = 6000, END = 1700, BUNDLE_MS = 9500, BUNDLE_END = 1500;
+export const FADE = 300, INTRO = 1000, STITCH = 6000, END = 1700;
+const BUNDLE_MS = 9500, BUNDLE_END = 1500;
 // How much of a thread's time it stays finished before the next one starts.
 const REST = 0.14;
 type Ctx = CanvasRenderingContext2D;
@@ -43,10 +45,10 @@ export function sewnAt(counts: number[], duration: number, ms: number) {
   return { sewn, current };
 }
 
-export function stitchVideo(designs: Pattern[], { title, shop }: { title: string; shop: string }) {
-  const list = designs.map(trimPattern), bundle = list.length > 1, T = setTheme(shop), grid = T.id === "fable", name = title.trim() || "Cross stitch pattern";
-  const all = list.map(videoThreads), total = all.flat().reduce((n, t) => n + t.cells.length, 0);
-  if (!total) throw new Error("There are no stitches to show in a video.");
+// The parts every 1:1 video shares (crochet-video.ts too): the shop's page with the heading and `facts`, and the captions
+// under the design's `area`.
+export function videoPage({ title, shop, facts }: { title: string; shop: string; facts: string[] }) {
+  const T = setTheme(shop), grid = T.id === "fable", name = title.trim();
   const spelled = (t: string) => grid ? t.replaceAll("olour", "olor") : t;
   const make = () => { const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H; return { canvas, ctx: canvas.getContext("2d")! }; };
   const area = grid ? { x: 0, y: 0, w: W, h: 646 } : { x: L, y: 172, w: R - L, h: 656 }, room = { w: R - L - 70, h: area.h - 70 };
@@ -61,9 +63,7 @@ export function stitchVideo(designs: Pattern[], { title, shop }: { title: string
   }
 
   // What never moves: the shop's page, the heading and the facts.
-  const merged = [...new Map(all.flat().map(t => [`${t.code}:${t.rgb}`, t])).values()].sort(darkFirst);
-  const size = (k: "width" | "height") => Math.max(...designs.map((d, i) => d.canvas ? d[k] : list[i][k]));
-  const facts = [`${list.some(p => p.width !== list[0].width || p.height !== list[0].height) ? "Up to " : ""}${size("width")} × ${size("height")} stitches`, spelled(`${merged.length} DMC ${merged.length === 1 ? "colour" : "colours"}`)];
+  facts = facts.map(spelled);
   const page = make();
   if (grid) {
     const c = page.ctx;
@@ -83,7 +83,7 @@ export function stitchVideo(designs: Pattern[], { title, shop }: { title: string
     page.ctx.fillStyle = "#fbfaf7"; page.ctx.fillRect(area.x + 1, area.y + 1, area.w - 2, area.h - 2);
   }
 
-  const swatches = (c: Ctx, threads: Used[], done: number) => {
+  const swatches = (c: Ctx, threads: { rgb: number[] }[], done: number) => {
     const step = grid ? (R - L) / threads.length : Math.min(50, (R - L) / threads.length), s = grid ? step : step * 0.8, x = grid ? L : W / 2 - (threads.length * step - step * 0.2) / 2;
     threads.forEach((t, i) => {
       const [y, h] = grid ? [790, 40] : [928, Math.max(24, s)];
@@ -96,16 +96,28 @@ export function stitchVideo(designs: Pattern[], { title, shop }: { title: string
     if (grid) { band(c); text(c, t, L, 724, 46, { serif: true, tight: 0.015, max: R - L }); }
     else text(c, t, W / 2, 894, 50, { serif: true, align: "center", max: R - L });
   };
-  // The thread in use, how many stitches are in, and where we are.
-  const status = (c: Ctx, t: Used, count: number, where: string) => {
+  // The thread in use (`rgb`: its swatch), how many stitches are in, and where we are.
+  const status = (c: Ctx, t: { code: string; name: string; rgb?: number[] }, sewn: string, where: string) => {
     if (grid) band(c);
-    const s = grid ? 76 : 64, top = grid ? 670 : 846, y1 = grid ? 704 : 872, y2 = grid ? 740 : 908, x = L + s + 22, sewn = `${count.toLocaleString("en-US")} stitches`;
-    c.fillStyle = css(t.rgb); c.fillRect(L, top, s, s); c.strokeStyle = grid ? T.ink : "rgba(0,0,0,0.3)"; c.lineWidth = 2; c.strokeRect(L, top, s, s);
+    const s = grid ? 76 : 64, top = grid ? 670 : 846, y1 = grid ? 704 : 872, y2 = grid ? 740 : 908, x = t.rgb ? L + s + 22 : L;
+    if (t.rgb) { c.fillStyle = css(t.rgb); c.fillRect(L, top, s, s); c.strokeStyle = grid ? T.ink : "rgba(0,0,0,0.3)"; c.lineWidth = 2; c.strokeRect(L, top, s, s); }
     const strong = grid ? { px: 36, serif: true } : { px: 31, weight: 700 }, small = grid ? { px: 26 } : { px: 24, soft: true };
     const put = (v: string, px: number, y: number, right: boolean, o: object) => text(c, v, right ? R : x, y, px, { ...o, align: right ? "right" : "left", max: right ? 320 : 530 });
     put(t.code, strong.px, y1, false, strong); put(t.name, small.px, y2, false, small);
     put(grid ? sewn : where, grid ? strong.px : small.px, y1, true, grid ? strong : small); put(grid ? where : sewn, grid ? small.px : strong.px, y2, true, grid ? small : strong);
   };
+  return { grid, spelled, make, area, room, page, swatches, headline, status };
+}
+
+export function stitchVideo(designs: Pattern[], { title, shop }: { title: string; shop: string }) {
+  const list = designs.map(trimPattern), bundle = list.length > 1;
+  const all = list.map(videoThreads), total = all.flat().reduce((n, t) => n + t.cells.length, 0);
+  if (!total) throw new Error("There are no stitches to show in a video.");
+  const merged = [...new Map(all.flat().map(t => [`${t.code}:${t.rgb}`, t])).values()].sort(darkFirst);
+  const size = (k: "width" | "height") => Math.max(...designs.map((d, i) => d.canvas ? d[k] : list[i][k]));
+  const facts = [`${list.some(p => p.width !== list[0].width || p.height !== list[0].height) ? "Up to " : ""}${size("width")} × ${size("height")} stitches`, `${merged.length} DMC ${merged.length === 1 ? "colour" : "colours"}`];
+  const { grid, spelled, make, area, room, page, swatches, headline, status } = videoPage({ title: title.trim() || "Cross stitch pattern", shop, facts });
+  const sewnText = (n: number) => `${n.toLocaleString("en-US")} stitches`;
 
   // One design being stitched: its fabric and its stitched picture, drawn whole stitches at a time. Big charts are drawn
   // at whole pixels per stitch too and scaled down to fit.
@@ -133,7 +145,7 @@ export function stitchVideo(designs: Pattern[], { title, shop }: { title: string
       // Backstitch goes on last, over the crosses.
       if (sum === count && !outlined) { strokeBackstitch(s, p.backstitch, real, 0, 0); outlined = true; }
       c.drawImage(fabric.canvas, 0, 0); c.drawImage(sewn, x0, y0, w, h);
-      if (where === null) status(c, threads[now.current], sum, spelled(`Colour ${now.current + 1} of ${threads.length}`)); else status(c, threads[now.current], sum, where);
+      if (where === null) status(c, threads[now.current], sewnText(sum), spelled(`Colour ${now.current + 1} of ${threads.length}`)); else status(c, threads[now.current], sewnText(sum), where);
       swatches(c, threads, now.current + 1);
     };
     const finished = (c: Ctx) => { c.drawImage(fabric.canvas, 0, 0); c.drawImage(stitched, x0, y0, w, h); strokeBackstitch(c, p.backstitch, pitch, x0, y0); };

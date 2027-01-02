@@ -8,9 +8,9 @@ import { z } from "zod";
 import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { applyTapestryOps, artworkColours, blankTapestry, convertToTapestry, getPreset, presetConv, presetConvert, presetGauge, TAPESTRY_PRESETS, drawTapestry, MAX_COLOURS, MAX_STITCHES, parseTapestry, tapestryFilename, tapestryStats, textGrid, writtenRows, YARNS, yarnPreset, LETTERS, FRAME_STYLES, type FrameStyle, type TapestryOp, type TapestryPattern } from "../lib/tapestry.ts";
 import { tapestryFiles } from "../lib/tapestry-files.ts";
-import { tapestryPdf } from "../lib/tapestry-pdf.ts";
 import { renderTapestryHero, renderTapestryListing, tapestryCleanPreview, tapestryListingName, TAPESTRY_HERO_NAME, TAPESTRY_HERO_SQUARE_NAME, TAPESTRY_HERO_TALL_NAME, HERO_TALL, TAPESTRY_LISTING, TAPESTRY_MADE_BY_ME } from "../lib/tapestry-listing.ts";
 import { brand, DEFAULT_BRAND } from "../lib/brand.ts";
+import { crochetVideo, tapestryPiece } from "../lib/crochet-video.ts";
 import { productSlug } from "../lib/craft-pdf.ts";
 import { chartPng, datedFolder, gatherFiles, home, packageList, put, zipBytes } from "./craft-common.ts";
 import { seoText, type SeoResult } from "../lib/seo.ts";
@@ -25,7 +25,7 @@ type Deps<R> = {
   pixelsFrom: (bytes: Buffer) => Promise<PixelBuffer>;
   save: (file: string, data: Uint8Array | string) => Promise<string>;
   out: string;
-  pdfVideo: (pdf: Uint8Array, preview: unknown, file: string, vertical?: boolean, shop?: string) => Promise<string>;
+  recordVideo: (video: ReturnType<typeof crochetVideo>, file: string) => Promise<string>;
 };
 const FRAME_IDS = FRAME_STYLES.map(f => f.id) as [FrameStyle, ...FrameStyle[]];
 const YARN_IDS = YARNS.map(y => y.id) as [string, ...string[]];
@@ -74,7 +74,7 @@ async function tapestrySeo(p: TapestryPattern, keywords: string[], shop: string)
   return result;
 }
 
-export function registerTapestryTools<R>({ tool, ok, thumb, readSource, pixelsFrom, save, out, pdfVideo }: Deps<R>) {
+export function registerTapestryTools<R>({ tool, ok, thumb, readSource, pixelsFrom, save, out, recordVideo }: Deps<R>) {
   const dirFor = (p: TapestryPattern) => path.join(out, "tapestry", tapestryFilename(p.title));
   async function load(file: string) {
     try { return parseTapestry(/^https?:\/\//i.test(file) ? await (await fetch(file)).json() : JSON.parse(await readFile(path.resolve(file), "utf8"))); }
@@ -176,7 +176,7 @@ export function registerTapestryTools<R>({ tool, ok, thumb, readSource, pixelsFr
     file: z.string().optional(),
     files: z.array(z.string()).min(1).max(30).optional().describe("Several .tapestry.json files exported at the same time (much faster than one call each: the SEO AI calls run in parallel). Use instead of file."),
     seo: z.boolean().default(true).describe("Write the Etsy SEO text file (retried; the export fails without it). SoraStitch only for now: other shops never get it."),
-    video: z.boolean().default(true).describe("Write 06-video.mp4, the 1:1 listing video (clean preview, then the pattern graph scrolling; needs ffmpeg)."),
+    video: z.boolean().default(true).describe("Write 06-video.mp4, the 1:1 listing video (the piece crocheted row by row, 9 s; needs ffmpeg)."),
     keywords: z.array(z.string().max(60)).max(100).optional().describe("Extra keywords added to the tapestry keyword pool."),
     ...pkgArgs,
   }, async a => {
@@ -193,10 +193,10 @@ export function registerTapestryTools<R>({ tool, ok, thumb, readSource, pixelsFr
       // The 5 buyer deliverables in <slug>-order-download/; listing photos and SEO stay outside it (as on the Tapestry page).
       const dir = path.join(base, `${slug}-export`), entries = (await tapestryFiles(p, chartPng, { paper: a.paper, shop: a.shop })).map(e => ({ ...e, name: `${slug}-order-download/${e.name}` }));
       for (let i = 0; i < TAPESTRY_LISTING.length; i++) entries.push({ name: `${tapestryListingName(i)}.jpg`, data: await (renderTapestryListing(p, TAPESTRY_LISTING[i].id, 2000, a.shop) as unknown as Canvas).encode("jpeg", 90) });
-      // The 1:1 video after the photos, as on the Tapestry page: the clean preview, then the pattern graph PDF scrolling.
+      // The 1:1 video after the photos, as on the Tapestry page: the piece crocheted row by row.
       if (a.video) {
         const shopName = brand({ shopName: a.shop }).name, tmp = path.join(base, `${slug}-video-${randomUUID()}.mp4`);
-        await pdfVideo(new Uint8Array(tapestryPdf("graph", p, { paper: a.paper, shop: shopName }).output("arraybuffer")), tapestryCleanPreview(p, 1600), tmp, false, shopName);
+        await recordVideo(crochetVideo(tapestryPiece(p), shopName), tmp);
         entries.push({ name: `${String(TAPESTRY_LISTING.length + 1).padStart(2, "0")}-video.mp4`, data: await readFile(tmp) });
         await rm(tmp, { force: true });
       }
